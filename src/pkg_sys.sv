@@ -4,8 +4,8 @@ package pkg_sys;
 
 //system-uart
     parameter int CLK_FREQ_HZ = 100_000_000;
-    parameter int BAUD_RATE = 57_600;
-    parameter int CLKS_PER_BIT = CLK_FREQ_HZ/BAUD_RATE; //1736
+    parameter int BAUD_RATE = 1_000_000;                //Lab 8: 1 Mbps (was 57_600)
+    parameter int CLKS_PER_BIT = CLK_FREQ_HZ/BAUD_RATE; //100
  
  //data
     parameter int BYTE = 8;                             //one sRGB channel / UART byte
