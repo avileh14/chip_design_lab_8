@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
 module RX_fsm #(
-    parameter int CLKS_PER_BIT = 1736   // system_clk / baud_rate = 100MHz / 57600
+    parameter int CLKS_PER_BIT = pkg_sys::CLKS_PER_BIT   // default from the package (100 at 1 Mbps).
 )(
     input  logic clk, rst_n,
     input  logic rx,             // rx_s from sync module
@@ -9,13 +9,14 @@ module RX_fsm #(
     output logic rx_ready        // to parser, one-cycle pulse: 1 byte collected, msg is complete
 );
 
-localparam int TICKS_RATE = CLKS_PER_BIT/16;   // clocks per 1/16 bit: 1736/16 = 108 (rounded down)
+localparam int OVERSAMPLE = 16;                                     // baud ticks per bit
+localparam int ACC_W      = $clog2(CLKS_PER_BIT + OVERSAMPLE);       // width of the fractional tick accumulator
 
 typedef enum logic [2:0] {IDLE, CHECK_START_BIT, SAMPLE_DATA, STOP_BIT, STORE_DATA} state_t;
 state_t current_state, next_state;
 
 logic rx_meta, rx_sync, rx_prev; // 2-FF synchronizer + previous value (edge detect)
-logic [$clog2(TICKS_RATE)-1:0] baud_rate_cntr; // counts TICKS_RATE clock cycles
+logic [ACC_W-1:0] tick_acc; // fractional tick generator: +OVERSAMPLE every clock, tick when >= CLKS_PER_BIT
 logic baud_tick; // pulse every 1/16 bit
 logic [3:0] ticks16_cntr; // 16 ticks per bit (free running)
 logic [2:0] bits_cntr; // data bits sampled: 0..7
@@ -33,16 +34,19 @@ always_ff @(posedge clk) begin
     end
 end
 
-// Baud tick generator: held in reset while IDLE, so it starts aligned to the start-bit edge
+// Baud tick generator: held in reset while IDLE, so it starts aligned to the start-bit edge.
+// Adds OVERSAMPLE every clock and keeps the remainder, so on average there are exactly
+// OVERSAMPLE ticks per CLKS_PER_BIT clocks (100/16 = 6.25 -> a tick every 6 or 7 clocks).
+// An integer divider (CLKS_PER_BIT/16 = 6) would make a bit 96 clocks long and drift ~4% per bit.
 always_ff @(posedge clk) begin
     if (!rst_n || current_state == IDLE) begin
-        baud_rate_cntr <= '0;
-        baud_tick  <= 1'b0;
-    end else if (baud_rate_cntr == TICKS_RATE-1) begin
-        baud_rate_cntr <= '0;
+        tick_acc  <= '0;
+        baud_tick <= 1'b0;
+    end else if (tick_acc + OVERSAMPLE >= CLKS_PER_BIT) begin
+        tick_acc  <= ACC_W'(tick_acc + OVERSAMPLE - CLKS_PER_BIT);
         baud_tick <= 1'b1;
     end else begin
-        baud_rate_cntr <= baud_rate_cntr + 1'b1;
+        tick_acc  <= ACC_W'(tick_acc + OVERSAMPLE);
         baud_tick <= 1'b0;
     end
 end
