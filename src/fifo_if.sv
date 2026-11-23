@@ -1,0 +1,33 @@
+`timescale 1ns/1ps
+
+interface fifo_if
+    import pkg_sys::*;
+();
+
+logic [PUSH_WIDTH-1:0] push_px, pop_px;
+logic wr_en, rd_en;
+logic almost_full, full, almost_empty, empty;
+logic [$clog2(FIFO_DEPTH)-1:0] almost_full_threshold, almost_empty_threshold; 
+logic cfg;                                                                      // needs an update depending on the size of the rgf
+
+modport fifo (
+    input wr_en, rd_en, push_px,
+    output pop_px, almost_full, full, almost_empty, empty
+);
+
+modport sequencer (
+    output wr_en, rd_en, push_px,
+    input pop_px, almost_full, full, almost_empty, empty
+);
+
+modport fifo_params (
+    input almost_full_threshold, almost_empty_threshold,
+    output cfg
+);
+
+modport fifo_rgf (
+    output almost_full_threshold, almost_empty_threshold,
+    input cfg
+);
+
+endinterface
