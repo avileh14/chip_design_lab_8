@@ -19,6 +19,16 @@ package pkg_sys;
     parameter int GAMMA_W = 10;                         //black_magic_box entry width
     parameter int CIE_SCALE_DEF = 128;                  //brightness, out of 256
 
+//FIFO
+
+    parameter int FIFO_WIDTH = 24;
+    parameter int FIFO_DEPTH = 128;                    // currently arbitrary
+    parameter int FIFO_ADDR = $clog2(FIFO_DEPTH);  
+    parameter int PUSH_WIDTH = 32;                     // line size from each ROM - currently {Color0,Color1,Color2,Color3}
+    parameter int COLOR_NUM = 3;                       // R,G,B
+    parameter int PUSH_BYTES_NUM = PUSH_WIDTH / BYTE; // amount of Bytes in a ROM push
+
+
 //display selectiom
     typedef enum logic [1:0] {T0, T1, T2, T3} digits_t; //T0=B, T1=G, T2=R, T3=LED
     typedef enum logic [7:0] {LEDS13_12 = 8'b11000000, 
