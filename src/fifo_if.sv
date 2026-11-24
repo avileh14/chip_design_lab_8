@@ -4,7 +4,8 @@ interface fifo_if
     import pkg_sys::*;
 ();
 
-logic [PUSH_WIDTH-1:0] red_push_px, green_push_px, blue_push_px, pop_px;
+logic [PUSH_WIDTH-1:0] red_push_px, green_push_px, blue_push_px;
+logic [FIFO_WIDTH-1:0] pop_px;
 logic wr_en, rd_en;
 logic almost_full, full, almost_empty, empty;
 logic [$clog2(FIFO_DEPTH)-1:0] almost_full_threshold, almost_empty_threshold; 

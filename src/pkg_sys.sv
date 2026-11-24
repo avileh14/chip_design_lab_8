@@ -22,10 +22,11 @@ package pkg_sys;
 //FIFO
 
     parameter int FIFO_WIDTH = 24;
-    parameter int FIFO_DEPTH = 40;                 // currently arbitrary
+    parameter int FIFO_DEPTH = 128;                    // currently arbitrary
     parameter int FIFO_ADDR = $clog2(FIFO_DEPTH);  
-    parameter int PUSH_WIDTH = 32;                 // line size from each ROM - currently {Color0,Color1,Color2,Color3}
-    parameter int COLOR_NUM = 3;                   // R,G,B
+    parameter int PUSH_WIDTH = 32;                     // line size from each ROM - currently {Color0,Color1,Color2,Color3}
+    parameter int COLOR_NUM = 3;                       // R,G,B
+    parameter int PUSH_BYTES_NUM = PUSH_WIDTH / BYTE; // amount of Bytes in a ROM push
 
 
 //display selectiom
