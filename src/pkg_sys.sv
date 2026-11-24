@@ -28,6 +28,12 @@ package pkg_sys;
     parameter int COLOR_NUM = 3;                       // R,G,B
     parameter int PUSH_BYTES_NUM = PUSH_WIDTH / BYTE; // amount of Bytes in a ROM push
 
+//image
+    parameter int IMG_HEIGHT = 256;                                   // rows    (fixed by the RGB ROMs)
+    parameter int IMG_WIDTH  = 256;                                   // columns
+    parameter int IMG_DIM_W  = 10;                                    // row / col width ("limit to 10 bits")
+    parameter int ROM_DEPTH  = IMG_HEIGHT*IMG_WIDTH/PUSH_BYTES_NUM;   // 16384 words, 4 pixels each
+    parameter int ROM_ADDR_W = $clog2(ROM_DEPTH);                     // 14
 
 //display selectiom
     typedef enum logic [1:0] {T0, T1, T2, T3} digits_t; //T0=B, T1=G, T2=R, T3=LED
