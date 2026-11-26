@@ -138,7 +138,7 @@ module parser
         next_data  = current_data;
         next_byte_cnt = '0;
 
-        //every field is ASCII now, so a "{" always starts a new message
+        //a "{" always starts a new message, except inside the binary data of a V field
         if (rx_byte == "{" && !in_bin_field) next_state = MSG_START;
         else case (current_state)
             IDLE        :  if(rx_byte == "{")            next_state = MSG_START;
@@ -210,15 +210,15 @@ module parser
                           end
             L3          : if (rx_byte == "}") next_state = LED_MSG_END;
 
-            //write command: {Wxxx,Vhhhhhh,Vhhhhhh}, x and h = ASCII hex digits (0-9, A-F)
-            //xxx = address 0x000..0xFFF, accepted only if each character is a hex digit
+            //write command: {W A2 A1 A0 , V 00 DH1 DH0 , V 00 DL1 DL0} (16 bytes) 
+            //A2 A1 A0 = address 0x000..0xFFF as 3 ASCII hex digits, accepted only if each 
             WR          : if (is_hex) begin next_state = WA2; next_addr = {current_addr[ADDR_W-5:0], hex_val}; end
             WA2         : if (is_hex) begin next_state = WA1; next_addr = {current_addr[ADDR_W-5:0], hex_val}; end
             WA1         : if (is_hex) begin next_state = WA0; next_addr = {current_addr[ADDR_W-5:0], hex_val}; end
             WA0         : if (rx_byte == ",") next_state = W_COMMA1;
             W_COMMA1    : if (rx_byte == "V") next_state = WVH;           //hex_cnt starts at 0
-            //each V field = 6 hex digits: the first 2 are "don't care" (must be hex, not stored),
-            //the last 4 are shifted into next_data: first field -> bits 31:16, second -> bits 15:0
+            //each V field = 3 binary bytes: the first is "don't care" (any value, not stored),
+            //the last 2 are shifted into next_data: first field -> bits 31:16, second -> bits 15:0
             WVH         : begin
                             if (byte_cnt != 2'd0) next_data = {current_data[DATA_W-BYTE-1:0], rx_byte};
                             next_byte_cnt = byte_cnt + 1'b1;
