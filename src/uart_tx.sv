@@ -1,19 +1,19 @@
 `timescale 1ns/1ps
 
 module uart_tx #(
-    parameter CLKS_PER_BIT = 1736           // 100 MHz / 57,600 bps = 1736
+    parameter int CLKS_PER_BIT = pkg_sys::CLKS_PER_BIT            
 )(
     input logic clk,
     input logic rst_n,
     input logic tx_start,          // from tx_fsm
-    input logic [7:0] tx_data,     // from tx_data
+    input logic [7:0] tx_data,     // from tx_fsm
 
     output logic tx,               // to uart_txd
     output logic tx_busy,          // currently unused
     output logic tx_done           // to tx_fsm
 );
 
-   localparam BCW = $clog2(CLKS_PER_BIT);   // baud counter width: 1736 is 11 bits
+   localparam BCW = $clog2(CLKS_PER_BIT);   // baud counter width: 100 is 7 bits
 
     logic [BCW-1:0] baud_cnt;               // clocks inside the current bit
     logic [3:0]     bit_idx;                // which of the 10 frame bits is on the line
