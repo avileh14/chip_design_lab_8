@@ -55,6 +55,9 @@ module chip_top
     logic [7:0] tx_data;
     logic tx_fsm_busy;                      //not used yet
     logic tx_pkt;                           //tx_fsm -> cnt_rgf
+    logic [127:0] tx_msg;                   //sequencer (msg_composer) -> tx_fsm, 16-byte message
+    logic tx_valid;                         //sequencer -> tx_fsm, 1-cycle pulse: tx_msg is ready
+    logic msg_done;                         //tx_fsm -> sequencer, 1-cycle pulse: the 16 bytes were sent
 
 //input conditioning
     sync u_sync (
@@ -93,6 +96,9 @@ module chip_top
         .enable(enable),
         .seq_busy(seq_busy)
     );
+
+//flow control to the PC: 1 = FPGA is busy, the PC stops sending (pin D3 -> FT2232 CTS)
+    assign uart_rts = seq_busy;
 
 //image storage
     rom u_rom (
