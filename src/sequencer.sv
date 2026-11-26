@@ -15,40 +15,38 @@ module sequencer
     output logic ro_wr_evt,                     // to sys_rgf: write to a read-only register
 
     // --- FIFO ---
-    fifo_if.sequencer  fifo_bus,
-    
-    // --- parser (requests from the PC) ---
-    input logic [ADDR_W-1:0] req_addr,       // register address {A2, A1, A0}
-    input logic [DATA_W-1:0] req_wdata,     // write data {DH1, DH0, DL1, DL0}
-    input logic req_wen,                   // write command to sequencer (1 cycle)
-    input logic req_ren,            // read command to sequencer (1 cycle)
+    fifo_if.sequencer             fifo_bus,          // push words / pop pixels, flags
 
+    // --- parser (requests from the PC) ---
+    input  logic [ADDR_W-1:0]     req_addr,          // register address {A2, A1, A0}
+    input  logic [DATA_W-1:0]     req_wdata,         // write data {DH1, DH0, DL1, DL0}
+    input  logic                  req_wen,           // 1-cycle pulse: write request
+    input  logic                  req_ren,           // 1-cycle pulse: read request
 
     // --- ROM ---
-    input  logic [PUSH_WIDTH-1:0] rom_red_data,     // {R0,R1,R2,R3} from the ROM
-    input  logic [PUSH_WIDTH-1:0] rom_green_data,   // {G0,G1,G2,G3}
-    input  logic [PUSH_WIDTH-1:0] rom_blue_data,    // {B0,B1,B2,B3}
-    output logic [ROM_ADDR_W-1:0] rom_addr,  // to the RGB ROMs
-    
+    input  logic [PUSH_WIDTH-1:0] rom_red_data,      // {R0,R1,R2,R3} from the ROM
+    input  logic [PUSH_WIDTH-1:0] rom_green_data,    // {G0,G1,G2,G3}
+    input  logic [PUSH_WIDTH-1:0] rom_blue_data,     // {B0,B1,B2,B3}
+    output logic [ROM_ADDR_W-1:0] rom_addr,          // to the RGB ROMs
 
     // --- tx_fsm ---
-    input logic msg_done,       // 1-cycle pulse: tx_fsm finished sending a message
-    output logic tx_valid,      // 1 cycle: tx_msg is ready, tx_fsm samples it
-    output logic [127:0] tx_msg,  // to tx_fsm 
+    input  logic                  msg_done,          // 1-cycle pulse: tx_fsm finished sending a message
+    output logic                  tx_valid,          // 1-cycle pulse: tx_msg is ready, tx_fsm samples it
+    output logic [127:0]          tx_msg,            // 16-byte message, byte 0 = [127:120]
 
     // --- img_rgf ---
-    input  logic start_img,       // 1-cycle pulse: the PC wrote IMG_CTRL.start = 1
-    output logic [IMG_DIM_W-1:0] img_col,         // current column (0..255) -> IMG_TX_MON.col_cnt
-    output logic [IMG_DIM_W-1:0] img_row,         // current row (0..255)    -> IMG_TX_MON.row_cnt
-    output logic  img_idle,        // 1 = idle, a new image read can start -> IMG_STATUS.ready
-    output logic  img_complete,    // 1-cycle pulse: the last pixel message was sent -> IMG_TX_MON.complete
-    output logic  img_error,       // 1-cycle pulse: FIFO overflow / underflow -> IMG_TX_MON.error
+    input  logic                  start_img,         // 1-cycle pulse: the PC wrote IMG_CTRL.start = 1
+    output logic [IMG_DIM_W-1:0]  img_col,           // current column (0..255) -> IMG_TX_MON.col_cnt
+    output logic [IMG_DIM_W-1:0]  img_row,           // current row (0..255)    -> IMG_TX_MON.row_cnt
+    output logic                  img_idle,          // 1 = idle, a new image read can start -> IMG_STATUS.ready
+    output logic                  img_complete,      // 1-cycle pulse: the last pixel message was sent -> IMG_TX_MON.complete
+    output logic                  img_error,         // 1-cycle pulse: FIFO overflow / underflow -> IMG_TX_MON.error
 
     // --- sys_rgf ---
-    input  logic  enable,          // SYS_CTRL.enable: 0 = no ROM reads, no image transmit (RGF requests still served)
+    input  logic                  enable,            // SYS_CTRL.enable: 0 = no ROM reads, no image transmit (RGF requests still served)
 
     // --- RTS / RX_fsm ---
-    output logic seq_busy          // 1 = processing a request: to RX_fsm and to uart_rts (active low -> PC stops)
+    output logic                  seq_busy           // 1 = processing a request: RX_fsm holds the next byte, uart_rts = 1 (PC stops)
     );
 
 
@@ -98,7 +96,7 @@ module sequencer
         if (!rst_n)
             img_idle <= 1'b1;
         else if (img_start)
-            img_idle <= 1'b0;          // new image: not idle
+            img_idle <= 1'b0;           // new image: not idle
         else if (img_complete || img_error)
             img_idle <= 1'b1;           // the last pixel was sent or an error occurred: back to idle
     end
@@ -106,9 +104,12 @@ module sequencer
     // the last pixel message was sent: the last column of the last row was sent and tx_fsm reported msg_done
     // !img_idle: only once per image (the counters hold on 255/255 after the last pixel)
     assign img_complete = msg_done && row_last && col_last && !img_idle && img_msg_sel;
-    
+
+    // transfer error: a push while the FIFO is full or a pop while it is empty
     assign img_error = fifo_bus.overflow || fifo_bus.underflow;
 
+    // which message is in the TX: changes only when a new message starts (pixel pop or RGF response),
+    // and holds during the whole message, so msg_done can be told apart (pixel / response)
     always_ff @(posedge clk or negedge rst_n) begin : img_msg_sel_flag
         if (!rst_n)
             img_msg_sel <= 1'b1;               // default: pixel message (part C)
