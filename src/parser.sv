@@ -10,10 +10,10 @@ module parser
 
     output logic [BYTE-1:0] row_index, col_index, pixel_value,    // RGB parameters to param_ctrl
     output logic led, RGB_wr_en, led_wr_en,                       // to param_ctrl
-    output logic [ADDR_W-1:0] master_addr,                        // register address {A2, A1, A0}
-    output logic [DATA_W-1:0] master_wdata,                       // write data {DH1, DH0, DL1, DL0}
-    output logic master_wen,                                      // write command to addr_xbar
-    output logic master_ren,                                      // read command to addr_xbar
+    output logic [ADDR_W-1:0] req_addr,                            // register address {A2, A1, A0}, to sequencer
+    output logic [DATA_W-1:0] req_wdata,                       // write data {DH1, DH0, DL1, DL0} to sequencer
+    output logic req_wen,                                      // write command to sequencer
+    output logic req_ren,                                      // read command to sequencer
     output logic rx_pkt,                                          // any valid packet, to cnt_rgf 
     output logic color_msg,                                       // valid colour message, to cnt_rgf
     output logic cfg_msg                                          // valid write/read command, to cnt_rgf
@@ -36,37 +36,38 @@ module parser
     logic in_range;                             //all three colour values <= 255
     logic addr_is_digits;                       //the 3 characters after 'R' were decimal digits (0-9)
     logic is_hex;                               //rx_byte is an ASCII hex digit: 0-9, A-F (a-f also accepted)
-    logic [3:0] hex_val;                        //value of that hex digit
-    logic [2:0] hex_cnt, next_hex_cnt;          //hex digits received in the current V field (0..6)
+    logic [3:0] hex_val;
+    logic [1:0] byte_cnt, next_byte_cnt;        //bytes received in the current V field (0..2)
+    logic in_bin_field;                         //the next byte is binary data of a V field
 
 
     assign is_digit = rx_byte >= "0" && rx_byte <= "9";
     assign is_hex   = is_digit || (rx_byte >= "A" && rx_byte <= "F") || (rx_byte >= "a" && rx_byte <= "f");
     assign hex_val  = is_digit ? rx_byte[3:0] : 4'(rx_byte[3:0] + 4'd9);   //"A"/"a" = 0x41/0x61 -> 1 + 9 = 10
     assign in_range = (current_RGB[2] <= 10'd255) && (current_RGB[1] <= 10'd255) && (current_RGB[0] <= 10'd255);
+    assign in_bin_field = (current_state == WVH) || (current_state == WVL);
 
     //after 'R' the 3 characters are kept both as a hex address (one digit each) and as a decimal value;
     //byte 5 decides: "}" = read command, "," = colour message (only if they were 0-9).
     //hex digits A-F give nibbles 10-15, so "all nibbles <= 9" means all three were decimal digits
     assign addr_is_digits = (current_addr[11:8] <= 4'd9) && (current_addr[7:4] <= 4'd9) && (current_addr[3:0] <= 4'd9);
 
-
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             current_state <= IDLE;
             current_RGB <= '0;
             current_led <= '0;
-            current_addr  <= '0;
-            current_data  <= '0;
-            hex_cnt       <= '0;
+            current_addr <= '0;
+            current_data <= '0;
+            byte_cnt <= '0;
         end
         else if (rx_ready) begin 
             current_state <= next_state;
-            hex_cnt       <= next_hex_cnt;
+            byte_cnt <= next_byte_cnt;
             current_RGB <= next_RGB;
-            current_led   <= next_led;
-            current_addr  <= next_addr;
-            current_data  <= next_data;
+            current_led <= next_led;
+            current_addr <= next_addr;
+            current_data <= next_data;
         end
     end
 
@@ -78,10 +79,10 @@ module parser
             RGB_wr_en <= '0;
             led_wr_en <= '0;
             led <=0;
-            master_addr  <= '0;
-            master_wdata <= '0;
-            master_wen   <= '0;
-            master_ren   <= '0;
+            req_addr  <= '0;
+            req_wdata <= '0;
+            req_wen   <= '0;
+            req_ren   <= '0;
             rx_pkt       <= '0;
             color_msg    <= '0;
             cfg_msg      <= '0;
@@ -89,8 +90,8 @@ module parser
         else begin
             RGB_wr_en <= '0;                                       
             led_wr_en <= '0;
-            master_wen <= '0;
-            master_ren <= '0;
+            req_wen <= '0;
+            req_ren <= '0;
             rx_pkt     <= '0;
             color_msg  <= '0;
             cfg_msg    <= '0;
@@ -110,15 +111,15 @@ module parser
                         rx_pkt    <= '1;
                     end
                     WR_MSG_END : begin
-                        master_addr  <= current_addr;
-                        master_wdata <= current_data;
-                        master_wen   <= '1;
+                        req_addr  <= current_addr;
+                        req_wdata <= current_data;
+                        req_wen   <= '1;
                         rx_pkt       <= '1;
                         cfg_msg      <= '1;
                     end
                     RD_MSG_END : begin
-                        master_addr <= current_addr;
-                        master_ren  <= '1;
+                        req_addr <= current_addr;
+                        req_ren  <= '1;
                         rx_pkt      <= '1;
                         cfg_msg     <= '1;
                     end
@@ -135,10 +136,10 @@ module parser
         next_led   = current_led;
         next_addr  = current_addr;
         next_data  = current_data;
-        next_hex_cnt = '0;
+        next_byte_cnt = '0;
 
-        //every field is ASCII now, so a "{" always starts a new message
-        if (rx_byte == "{") next_state = MSG_START;
+        //a "{" always starts a new message, except inside the binary data of a V field
+        if (rx_byte == "{" && !in_bin_field) next_state = MSG_START;
         else case (current_state)
             IDLE        :  if(rx_byte == "{")            next_state = MSG_START;
             MSG_START   : begin 
@@ -209,26 +210,26 @@ module parser
                           end
             L3          : if (rx_byte == "}") next_state = LED_MSG_END;
 
-            //write command: {Wxxx,Vhhhhhh,Vhhhhhh}, x and h = ASCII hex digits (0-9, A-F)
-            //xxx = address 0x000..0xFFF, accepted only if each character is a hex digit
+            //write command: {W A2 A1 A0 , V 00 DH1 DH0 , V 00 DL1 DL0} (16 bytes) 
+            //A2 A1 A0 = address 0x000..0xFFF as 3 ASCII hex digits, accepted only if each 
             WR          : if (is_hex) begin next_state = WA2; next_addr = {current_addr[ADDR_W-5:0], hex_val}; end
             WA2         : if (is_hex) begin next_state = WA1; next_addr = {current_addr[ADDR_W-5:0], hex_val}; end
             WA1         : if (is_hex) begin next_state = WA0; next_addr = {current_addr[ADDR_W-5:0], hex_val}; end
             WA0         : if (rx_byte == ",") next_state = W_COMMA1;
             W_COMMA1    : if (rx_byte == "V") next_state = WVH;           //hex_cnt starts at 0
-            //each V field = 6 hex digits: the first 2 are "don't care" (must be hex, not stored),
-            //the last 4 are shifted into next_data: first field -> bits 31:16, second -> bits 15:0
-            WVH         : if (is_hex) begin
-                              if (hex_cnt >= 3'd2) next_data = {current_data[DATA_W-5:0], hex_val};
-                              next_hex_cnt = hex_cnt + 1'b1;
-                              next_state   = (hex_cnt == 3'd5) ? WDH : WVH;
+            //each V field = 3 binary bytes: the first is "don't care" (any value, not stored),
+            //the last 2 are shifted into next_data: first field -> bits 31:16, second -> bits 15:0
+            WVH         : begin
+                            if (byte_cnt != 2'd0) next_data = {current_data[DATA_W-BYTE-1:0], rx_byte};
+                            next_byte_cnt = byte_cnt + 1'b1;
+                            next_state   = (byte_cnt == 2'd2) ? WDH : WVH;
                           end
             WDH         : if (rx_byte == ",") next_state = W_COMMA2;
             W_COMMA2    : if (rx_byte == "V") next_state = WVL;           //hex_cnt starts at 0
-            WVL         : if (is_hex) begin
-                              if (hex_cnt >= 3'd2) next_data = {current_data[DATA_W-5:0], hex_val};
-                              next_hex_cnt = hex_cnt + 1'b1;
-                              next_state   = (hex_cnt == 3'd5) ? WDL : WVL;
+            WVL         : begin
+                            if (byte_cnt != 2'd0) next_data = {current_data[DATA_W-BYTE-1:0], rx_byte};
+                            next_byte_cnt = byte_cnt + 1'b1;
+                            next_state   = (byte_cnt == 2'd2) ? WDL : WVL;
                           end
             WDL         : if (rx_byte == "}") next_state = WR_MSG_END;
 

@@ -1,8 +1,8 @@
 `timescale 1ns/1ps
 //FIFO RGF - sequencer TX image FIFO register file
-//0x000C FIFO_CFG    (RW)       : [FIFO_THR_W-1:0] almost_full_thr  [16+FIFO_THR_W-1:16] almost_empty_thr
-//0x0010 FIFO_STATUS (RO + R0C) : [FIFO_LVL_W-1:0] level  [16] full  [17] empty  [18] almost_full
-//                                [19] almost_empty (RO)  [20] overflow  [21] underflow (sticky, cleared on read)
+//0x000C FIFO_CFG    (RW)       : [2:0] almost_full_thr  [5:3] almost_empty_thr
+//0x0010 FIFO_STATUS (RO + R0C) : [3:0] level  [4] full  [5] empty  [6] almost_full
+//                                [7] almost_empty (RO)  [8] overflow  [9] underflow
 
 module fifo_rgf 
     import pkg_rgf::*;
@@ -47,13 +47,12 @@ module fifo_rgf
     assign status_rd = bus.rd_en && fifo_status_sel;
 
 //register values as the PC reads them (rsvd bits read 0) 
-    assign fifo_cfg_reg = '{rsvd1: '0, almost_empty_thr: almost_empty_thr_q,
-                            rsvd0: '0, almost_full_thr:  almost_full_thr_q};
+    assign fifo_cfg_reg = '{rsvd: '0, almost_empty_thr: almost_empty_thr_q,
+                            almost_full_thr: almost_full_thr_q};
 
-    assign fifo_status_reg = '{rsvd1: '0, underflow_q: underflow_q, overflow_q: overflow_q,
+    assign fifo_status_reg = '{rsvd: '0, underflow_q: underflow_q, overflow_q: overflow_q,
                                almost_empty: fifo_almost_empty, almost_full: fifo_almost_full,
-                               empty: fifo_empty, full: fifo_full,
-                               rsvd0: '0, level: fifo_level};
+                               empty: fifo_empty, full: fifo_full, level: fifo_level};
 
     assign fifo_cfg_wdata = fifo_cfg_reg_t'(bus.wdata);
 

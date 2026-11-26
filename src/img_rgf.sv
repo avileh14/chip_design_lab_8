@@ -6,6 +6,7 @@
 //0x0008 IMG_CTRL (RW):[0] start (self-clearing, reads 0)
 module img_rgf 
         import pkg_rgf::*;
+        import pkg_sys::*;
 (
     input logic clk,
     input logic rst_n,

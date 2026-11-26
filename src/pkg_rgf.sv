@@ -16,7 +16,7 @@ package pkg_rgf;
       } rgf_idx_t;
 
 //img_rgf parameters
-  parameter int IMG_DIM_W = pkg_sys::IMG_DIM_W; //row/col/height/width field width: 10 bits
+    import pkg_sys::IMG_DIM_W;      //row/col/height/width field width: 10 bits (defined once, in pkg_sys)
 
 //img_rgf register types
   typedef struct packed {
@@ -43,31 +43,28 @@ package pkg_rgf;
 //fifo_rgf parameters
   parameter int FIFO_THR_W = $clog2(pkg_sys::FIFO_DEPTH);      //threshold field width
   parameter int FIFO_LVL_W = $clog2(pkg_sys::FIFO_DEPTH) + 1;  //level field width (0..FIFO_DEPTH)
-  parameter int FIFO_HALF_W = DATA_W/2;                        //each FIFO_CFG field sits in a 16-bit slot
 
-//fifo_rgf register types (full 32-bit layout, rsvd bits read 0)
+//fifo_rgf register types (full 32-bit layout, rsvd bits read 0). bit numbers are for FIFO_DEPTH = 8
   typedef struct packed {
-    logic [FIFO_HALF_W-FIFO_THR_W-1:0] rsvd1; //[31:16+FIFO_THR_W]
-    logic [FIFO_THR_W-1:0] almost_empty_thr;  //[16+FIFO_THR_W-1:16]
-    logic [FIFO_HALF_W-FIFO_THR_W-1:0] rsvd0; //[15:FIFO_THR_W]
-    logic [FIFO_THR_W-1:0] almost_full_thr;   //[FIFO_THR_W-1:0]
+    logic [DATA_W-2*FIFO_THR_W-1:0] rsvd;     //[31:6]
+    logic [FIFO_THR_W-1:0] almost_empty_thr;  //[5:3]
+    logic [FIFO_THR_W-1:0] almost_full_thr;   //[2:0]
   } fifo_cfg_reg_t;
 
   typedef struct packed {
-    logic [9:0] rsvd1;                        //[31:22]
-    logic underflow_q;                        //[21] pop while empty (sticky, R0C)
-    logic overflow_q;                         //[20] push while full (sticky, R0C)
-    logic almost_empty;                       //[19]
-    logic almost_full;                        //[18]
-    logic empty;                              //[17]
-    logic full;                               //[16]
-    logic [FIFO_HALF_W-FIFO_LVL_W-1:0] rsvd0; //[15:FIFO_LVL_W]
-    logic [FIFO_LVL_W-1:0] level;             //[FIFO_LVL_W-1:0] pixels stored in the FIFO
+    logic [DATA_W-FIFO_LVL_W-7:0] rsvd;       //[31:10]
+    logic underflow_q;                        //[9] pop while empty (sticky, R0C)
+    logic overflow_q;                         //[8] push while full (sticky, R0C)
+    logic almost_empty;                       //[7]
+    logic almost_full;                        //[6]
+    logic empty;                              //[5]
+    logic full;                               //[4]
+    logic [FIFO_LVL_W-1:0] level;             //[3:0] pixels stored in the FIFO
   } fifo_status_reg_t;
 
 //fifo_rgf reset values
-  parameter logic [FIFO_THR_W-1:0] FIFO_AF_THR_RST = FIFO_THR_W'(pkg_sys::FIFO_DEPTH - 8);  // 8 free entries left
-  parameter logic [FIFO_THR_W-1:0] FIFO_AE_THR_RST = FIFO_THR_W'(4);
+  parameter logic [FIFO_THR_W-1:0] FIFO_AF_THR_RST = FIFO_THR_W'(pkg_sys::FIFO_DEPTH - 2);  //6
+  parameter logic [FIFO_THR_W-1:0] FIFO_AE_THR_RST = FIFO_THR_W'(2);
 
 
 //sys_rgf register types
