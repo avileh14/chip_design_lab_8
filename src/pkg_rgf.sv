@@ -16,7 +16,7 @@ package pkg_rgf;
       } rgf_idx_t;
 
 //img_rgf parameters
-  parameter int IMG_DIM_W = pkg_sys::IMG_DIM_W; //row/col/height/width field width: 10 bits
+    import pkg_sys::IMG_DIM_W;      //row/col/height/width field width: 10 bits (defined once, in pkg_sys)
 
 //img_rgf register types
   typedef struct packed {
