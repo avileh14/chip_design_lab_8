@@ -3,13 +3,13 @@
 module sync(
     input logic clk,
     input logic cpu_resetn,
-    input logic [4:0] btn,
+    input logic uart_cts,
     input logic uart_rxd,
     input logic sw_rst,
 
     output logic hw_rst_n,
     output logic rst_n,
-    output logic [4:0] btn_s,
+    output logic cts_s,
     output logic rxd_s 
 );
 
@@ -39,27 +39,24 @@ module sync(
 
     assign rst_n = sys_rst_ff[1];
 
-//button and switchers
-    logic [4:0] btn_ff1 = '0;
-    logic [4:0] btn_ff2 = '0;
-
 //uart rx line
     logic [1:0] rxd_ff = 2'b11;
 
+//uart cts line: 1 = "PC not ready", so nothing is sent until the line was really sampled
+    logic [1:0] cts_ff = 2'b11;
+
     always_ff @(posedge clk or negedge cpu_resetn) begin
         if(!cpu_resetn) begin
-            btn_ff1 <= '0;
-            btn_ff2 <= '0;
             rxd_ff  <= 2'b11;
+            cts_ff <= 2'b11;
         end
         else begin
-            btn_ff1 <= btn;
-            btn_ff2 <= btn_ff1;
             rxd_ff <= {rxd_ff[0], uart_rxd};
+            cts_ff <= {cts_ff[0], uart_cts};
         end
     end
 
-    assign btn_s = btn_ff2;
-    assign rxd_s  = rxd_ff[1];
+    assign rxd_s = rxd_ff[1];
+    assign cts_s = cts_ff[1];
 
 endmodule

@@ -1,45 +1,43 @@
 `timescale 1ns/1ps
+//tx_fsm - UART TX MAC. Gets a complete 16-byte message from the sequencer (msg_composer),
+//samples it and hands it to uart_tx byte by byte. Byte 0 = tx_msg[127:120] is sent first.
+//Flow control: before every byte it waits until the PC is ready (cts_s = 0).
 
 module tx_fsm 
-    import pkg_rgf::*;
-(
+    import pkg_sys::*;
+#(
+    localparam int MSG_LEN = 16,                //bytes in evety tx message
+    localparam int MSG_W = MSG_LEN*BYTE         //128
+)(
     input logic clk,
     input logic rst_n,
-    input logic master_rvalid,                  // raddr/radata are valid, from addr_xbar                   
-    input logic [ADDR_W-1:0] master_raddr,      // address that was sent, from addr_xbar
-    input logic [DATA_W-1:0] master_rdata,      // value that was read, from addr_xbar
-    input logic tx_done,                        // from uart_tx
+    input logic tx_valid,                       //tx is valid                  
+    input logic [MSG_W-1:0] tx_msg,            //16 byte message, from sequencer (msg_composer)
+    input logic cts_s,                          //from sync: 0 = pc can receive, 1 = stop
+    input logic tx_done,                        //from uart_tx
 
-    output logic tx_start,                      // to uart_tx
-    output logic [7:0] tx_data,                 // to uart_tx
-    output logic busy,                          // currently unused
-    output logic tx_pkt                         // to cnt_rgf
+    output logic tx_start,                      //to uart_tx
+    output logic [BYTE-1:0] tx_data,            //to uart_tx
+    output logic msg_done,
+    output logic tx_pkt                         //same pulse, to cnt_rgf
 );
 
-    localparam int MSG_LEN = 16;                 //bytes in a read response
     localparam int IDX_W = $clog2(MSG_LEN);
 
 //state encoding
     typedef enum logic [1:0] {
         IDLE = 2'b00,                           //waiting for a read 
-        SEND = 2'b01,                           //hand 1 byte to uart_tx
-        WAIT = 2'b10                            //wait until uart_tx finished the byte
+        WAIT_CTS = 2'b01,                       //wait uuntil the PC is ready
+        SEND = 2'b10,                            //hand 1 byte to uart_tx
+        WAIT = 2'b11                           //wait until uart_tx finished the byte
     } state_t;
 
     state_t curr_st, next;
 
-    logic [ADDR_W-1:0] addr_q;                  //latched address
-    logic [DATA_W-1:0] data_q;                  //latched data
+    logic [MSG_W-1:0] msg_q;                    //sampled message, the next byte to send is msg_q[127:120]
     logic [IDX_W-1:0] byte_idx;                 //index of the byte being sent (0..15)
-    logic [IDX_W-1:0] next_idx;                 //index of the byte being sent (0..15)
     logic last_byte;                            //byte_idx is the closing "}"
-    logic [7:0] msg_byte;                       //message byte number next_idx
-
-    //one hex digit (0..15) -> its ASCII character "0".."9", "A".."F"
-    //(the address is echoed as 3 hex characters, the same way the parser reads it)
-    function automatic logic [7:0] hex_char(input logic [3:0] v);
-        return (v <= 4'd9) ? 8'("0") + 8'(v) : 8'("A") + 8'(v) - 8'd10;
-    endfunction
+    logic byte_done;                            //uart_tx finished the current byte
 
 //block 1 - state register
     always_ff @(posedge clk or negedge rst_n) begin
@@ -50,43 +48,14 @@ module tx_fsm
 //block 2 - decoders and next state logic
     always_comb begin
         last_byte = (byte_idx == IDX_W'(MSG_LEN-1));
+        byte_done = (curr_st == WAIT) && tx_done;
         next = curr_st;
-        next_idx = byte_idx;
         unique case (curr_st)
-            IDLE: if(master_rvalid) begin
-                    next = SEND;
-                    next_idx = '0;
-            end
+            IDLE: if(tx_valid) next = WAIT_CTS;
+            WAIT_CTS: if (!cts_s) next = SEND;
             SEND: next = WAIT;
-            WAIT: if(tx_done) begin
-                    if(last_byte) next = IDLE;
-                    else begin
-                        next = SEND;
-                        next_idx = byte_idx + 1'b1;
-                    end
-            end
+            WAIT: if (tx_done) next = last_byte ? IDLE : WAIT_CTS;
             default: next = IDLE; 
-        endcase
-            
-//{R A2 A1 A0 , V 00 DH1 DH0 , V 00 DL1 DL0}
-//A2 A1 A0 = address as 3 ASCII hex characters (address 0x000..0xFFF), data bytes are binary
-        unique case (next_idx)                 
-            4'd0 : msg_byte = "{";
-            4'd1 : msg_byte = "R";
-            4'd2 : msg_byte = hex_char(addr_q[11:8]);   //A2
-            4'd3 : msg_byte = hex_char(addr_q[7:4]);    //A1
-            4'd4 : msg_byte = hex_char(addr_q[3:0]);    //A0
-            4'd5 : msg_byte = ",";
-            4'd6 : msg_byte = "V";
-            4'd7 : msg_byte = 8'h00;
-            4'd8 : msg_byte = data_q[31:24];    //DH1
-            4'd9 : msg_byte = data_q[23:16];    //DH0
-            4'd10: msg_byte = ",";
-            4'd11: msg_byte = "V";
-            4'd12: msg_byte = 8'h00;
-            4'd13: msg_byte = data_q[15:8];     //DL1
-            4'd14: msg_byte = data_q[7:0];      //DL0
-            4'd15: msg_byte = "}";
         endcase
     end
 
@@ -94,31 +63,32 @@ module tx_fsm
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             tx_start <= 1'b0;
-            tx_data  <= '0;
-            busy     <= 1'b0;
-            tx_pkt   <= 1'b0;
-            addr_q   <= '0;
-            data_q   <= '0;
+            tx_data <= '0;
+            msg_done <= 1'b0;
+            tx_pkt <= 1'b0;
+            msg_q <= '0;
             byte_idx <= '0;
         end
+
         else begin
-            busy <= (next != IDLE);
-            byte_idx <= next_idx;
+            tx_start <= (next == SEND);
+            msg_done <= byte_done && last_byte;
+            tx_pkt <= byte_done && last_byte;
 
-            if(curr_st == IDLE && master_rvalid) begin
-                addr_q <= master_raddr;
-                data_q <= master_rdata;
+            if (next == SEND) tx_data <= msg_q[MSG_W-1 -: BYTE];
+
+            if(curr_st == IDLE && tx_valid) begin   //sample the message, a tx_valid in any other state is ignored
+                msg_q <= tx_msg;
+                byte_idx <= '0;
             end
 
-            if(next == SEND) begin
-                tx_start <= 1'b1;
-                tx_data <= msg_byte;
+            else if (byte_done) begin               //next byte moves to the top
+                 msg_q <= {msg_q[MSG_W-BYTE-1:0], BYTE'(0)};
+                 byte_idx <= byte_idx + 1'b1;
             end
-
-            else tx_start <= 1'b0;
-                 tx_pkt <= (curr_st == WAIT) && tx_done && last_byte;
         end
     end
+
     endmodule
 
 

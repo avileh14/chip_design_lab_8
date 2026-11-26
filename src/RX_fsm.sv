@@ -5,8 +5,10 @@ module RX_fsm #(
 )(
     input  logic clk, rst_n,
     input  logic rx,             // rx_s from sync module
+    input logic seq_busy,        // from sequencer
+    
     output logic [7:0] rx_byte,  // to parser
-    output logic rx_ready        // to parser, one-cycle pulse: 1 byte collected, msg is complete
+    output logic rx_ready        // to parser, one-cycle pulse: 1 byte collected
 );
 
 localparam int OVERSAMPLE = 16;                                     // baud ticks per bit
@@ -87,7 +89,7 @@ always_ff @(posedge clk) begin
 
             STOP_BIT: if (baud_tick) ticks16_cntr <= ticks16_cntr + 1'b1;
             
-            STORE_DATA: rx_ready <= 1'b1; // byte complete
+            STORE_DATA: if (!seq_busy) rx_ready <= 1'b1; // byte complete, handed over only when the sequencer is free
             
             default: ;
         endcase
@@ -114,8 +116,9 @@ always_comb begin
             if (baud_tick && ticks16_cntr == 4'd7) // middle of the stop bit
                 next_state = rx_sync ? STORE_DATA : IDLE; // 0 = framing error
 
-        STORE_DATA:
-            next_state = IDLE;
+         STORE_DATA:                   // back pressure: hold the byte while the sequencer is busy.
+            if (!seq_busy)             // the line is not sampled here, so a 2nd byte sent meanwhile is lost
+                next_state = IDLE;
 
         default:
             next_state = IDLE;

@@ -1,9 +1,9 @@
 `timescale 1ns/1ps
-
-// [31:0] rx valid packet counter
-// [31:0] how many valid TX packets were transmitted
-// [31:0] how many of the valid received packets were color messages
-// [31:0] how many of the valid received packets were config messages
+// CNT RGF - counters register file (all read only)
+// 0x0018 RX_PKT_CNT    : [31:0] valid RX packets received (all message types)
+// 0x001C TX_PKT_CNT    : [31:0] TX messages transmitted (RGF read responses and image pixel messages)
+// 0x0020 COLOR_MSG_CNT : [31:0] valid RX packets that were colour messages
+// 0x0024 CFG_MSG_CNT   : [31:0] valid RX packets that were config messages (write / read commands)
 
 module cnt_rgf     
     import pkg_rgf::*;
@@ -40,10 +40,10 @@ always_ff @(posedge clk or negedge rst_n) begin : data_count_and_sort
         cfg_msg_reg <= '0;
     end
     else begin
-        rx_pkt_reg <=+ rx_pkt_reg + DATA_W'(rx_pkt);
-        tx_pkt_reg <=+ tx_pkt_reg + DATA_W'(tx_pkt);
-        color_msg_reg <=+ color_msg_reg + DATA_W'(color_msg);
-        cfg_msg_reg <=+ cfg_msg_reg + DATA_W'(cfg_msg);
+        rx_pkt_reg <= rx_pkt_reg + DATA_W'(rx_pkt);
+        tx_pkt_reg <= tx_pkt_reg + DATA_W'(tx_pkt);
+        color_msg_reg <= color_msg_reg + DATA_W'(color_msg);
+        cfg_msg_reg <= cfg_msg_reg + DATA_W'(cfg_msg);
     end
 end
 endmodule
