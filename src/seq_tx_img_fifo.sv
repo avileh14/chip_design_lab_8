@@ -81,7 +81,7 @@ always_comb begin : flow_ctrl
     // the next outputs sent both for seq_bus and params_bus 
     seq_bus.empty = (rd_pointer_q == wr_pointer);        
     seq_bus.full = (rd_pointer == wr_pointer + 1'b1);
-    seq_bus.almost_empty = (rd_pointer_q - wr_pointer >= params_bus.almost_empty_threshold);
+    seq_bus.almost_empty = (wr_pointer - rd_pointer_q <= params_bus.almost_empty_threshold);
     seq_bus.almost_full = (wr_pointer - rd_pointer_q >= params_bus.almost_full_threshold);
     seq_bus.overflow = seq_bus.wr_en && seq_bus.full;
     seq_bus.underflow = seq_bus.rd_en && seq_bus.empty;
