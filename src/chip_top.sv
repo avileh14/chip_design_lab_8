@@ -50,10 +50,8 @@ module chip_top
     logic [IMG_DIM_W-1:0] img_row, img_col; //to IMG_TX_MON   
 //tx path
     logic tx_start;
-    logic tx_busy;                          //not used: tx_fsm works with tx_done
     logic tx_done;
     logic [7:0] tx_data;
-    logic tx_fsm_busy;                      //not used yet
     logic tx_pkt;                           //tx_fsm -> cnt_rgf
     logic [127:0] tx_msg;                   //sequencer (msg_composer) -> tx_fsm, 16-byte message
     logic tx_valid;                         //sequencer -> tx_fsm, 1-cycle pulse: tx_msg is ready
@@ -153,7 +151,7 @@ module chip_top
 
     uart_tx #(.CLKS_PER_BIT(CLKS_PER_BIT)) u_uart_tx (
         .clk(clk), .rst_n(rst_n), .tx_start(tx_start), .tx_data(tx_data),
-        .tx(uart_txd), .tx_busy(tx_busy), .tx_done(tx_done)
+        .tx(uart_txd), .tx_busy(), .tx_done(tx_done)    //tx_busy not used: tx_fsm works with tx_done
     );
 
 endmodule
