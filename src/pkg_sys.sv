@@ -22,7 +22,7 @@ package pkg_sys;
 //FIFO
 
     parameter int FIFO_WIDTH = 24;
-    parameter int FIFO_DEPTH = 128;                    // currently arbitrary
+    parameter int FIFO_DEPTH = 8;                    // smallest power of 2 which is bigger than the burst size (4 data lines)
     parameter int FIFO_ADDR = $clog2(FIFO_DEPTH);  
     parameter int PUSH_WIDTH = 32;                     // line size from each ROM - currently {Color0,Color1,Color2,Color3}
     parameter int COLOR_NUM = 3;                       // R,G,B
