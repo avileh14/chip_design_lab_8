@@ -70,7 +70,7 @@ module sequencer
     logic                   tx_busy;        // 1 = a message is being sent, waiting for msg_done
     logic [FIFO_WIDTH-1:0]  pixel_q;        // the pixel that is being sent (stored at the pop)
     logic                   col_last;       // img_col is the last column of the image (255)
-
+    logic                   row_last;       // img_row is the last row of the image (255)
 
     // =====================================================================
     // shared logic
@@ -82,12 +82,27 @@ module sequencer
     // which message goes to the TX: for now pixel messages only (part A will change it)
     assign img_msg_sel = 1'b1;
 
-    // busy if processing a request or transmitting an image (to be finished in part A)
+    // busy while processing a request from the PC (lab spec, item 7) - not during the image
     always_comb begin : seq_busy_assign
-        seq_busy = req_wen | req_ren | !img_idle;
+        seq_busy = req_wen | req_ren; //| rsp_pending;
     end
 
-    // TODO: img_idle, img_complete, img_error
+    // idle flag: 1 = no image transfer in progress, 0 = a transfer is in progress
+    // set at reset, cleared at img_start, set again at img_complete or img_error
+    always_ff @(posedge clk or negedge rst_n) begin : img_idle_flag
+        if (!rst_n)
+            img_idle <= 1'b1;
+        else if (img_start)
+            img_idle <= 1'b0;          // new image: not idle
+        else if (img_complete || img_error)
+            img_idle <= 1'b1;           // the last pixel was sent or an error occurred: back to idle
+    end
+
+    // the last pixel message was sent: the last column of the last row was sent and tx_fsm reported msg_done
+    // !img_idle: only once per image (the counters hold on 255/255 after the last pixel)
+    assign img_complete = msg_done && row_last && col_last && !img_idle;
+    
+    assign img_error = fifo_bus.overflow || fifo_bus.underflow;
 
 
     // =====================================================================
@@ -160,6 +175,7 @@ module sequencer
     assign fifo_bus.rd_en = enable && !tx_busy && !fifo_bus.empty;
 
     assign col_last = (img_col == IMG_DIM_W'(IMG_WIDTH-1));
+    assign row_last = (img_row == IMG_DIM_W'(IMG_HEIGHT-1));
 
     // TX busy flag: on from the pop of a pixel until tx_fsm reports msg_done
     always_ff @(posedge clk or negedge rst_n) begin : tx_busy_flag
@@ -194,6 +210,8 @@ module sequencer
             img_col <= '0;
         else if (img_start)
             img_col <= '0;                      // new image
+        else if (img_complete || img_idle)
+            img_col <= img_col;                 // last pixel sent / no image: hold (255 at the end)
         else if (msg_done && col_last)
             img_col <= '0;                      // end of the row: back to column 0
         else if (msg_done)
@@ -205,6 +223,8 @@ module sequencer
             img_row <= '0;
         else if (img_start)
             img_row <= '0;                      // new image
+        else if (img_complete || img_idle)
+            img_row <= img_row;                 // last pixel sent / no image: hold (255 at the end)
         else if (msg_done && col_last)
             img_row <= img_row + 1'b1;          // the last column was sent: next row
     end
