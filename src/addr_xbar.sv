@@ -1,32 +1,27 @@
 `timescale 1ns/1ps
+// addr_xbar - Address Translation Bar (combinational)
+// Master side: seq_xbar_if from the sequencer. Slave side: one rgf_bus_if per RGF.
+// rdata / rvalid are valid in the same cycle that the master raises ren.
 
 module addr_xbar 
     import pkg_rgf::*;
 (
-    input logic [ADDR_W-1:0] master_addr,       //register address (A2 A1 A0)
-    input logic [DATA_W-1:0] master_wdata,      //write data (DH1 DH0 DL1 DL0)
-    input logic master_wen,                     //write command
-    input logic master_ren,                     //read command
+    seq_xbar_if.slave seq_bus,               //register bus from the sequencer (master)
     
+    output logic invalid_addr_evt,          //to sys_rgf
+    output logic ro_wr_evt,                 //to sys_rgf
 
-    output logic master_rvalid,
-    output logic [ADDR_W-1:0] master_raddr,     //adddress that wsa read
-    output logic [DATA_W-1:0] master_rdata,     //value that was read
-    output logic invalid_addr_evt,
-    output logic ro_wr_evt,
-
-
-    rgf_bus_if.rw_master led_bus,               //led rgf read & write
-    rgf_bus_if.rw_master pwm_bus,               //pwm_rgf read & write
-    rgf_bus_if.ro_master cnt_bus,               //cnt_rgf read only
-    rgf_bus_if.rw_r0c_master sys_bus            //sys_rgf read & write
+    rgf_bus_if.rw_r0c_master img_bus,       //img_rgf read & write
+    rgf_bus_if.rw_r0c_master fifo_bus,      //fifo_rgf read & write
+    rgf_bus_if.ro_master cnt_bus,           //cnt_rgf read only
+    rgf_bus_if.rw_r0c_master sys_bus        //sys_rgf read & write
 );
 
     logic [N_RGF-1:0] slave_sel;
     logic addr_invalid;
     logic addr_aligned;
 
-    assign addr_aligned = (master_addr[1:0] == 2'b00);
+    assign addr_aligned = (seq_bus.addr[1:0] == 2'b00);
 
     //address decoder 
         always_comb begin: slave_sel_dec
@@ -35,58 +30,62 @@ module addr_xbar
 
             if(!addr_aligned)
                 addr_invalid = 1'b1;
-            else if(master_addr <= LED_PATTERN) //led_ctrl is address 0  
-                slave_sel[LED_IDX] = 1'b1;
-            else if(master_addr >= PWM_CFG && master_addr <= BLUE_LUT)
-                slave_sel[PWM_IDX] = 1'b1;
-            else if (master_addr >= RX_PKT_CNT && master_addr <= CFG_MSG_CNT)
+            else if(seq_bus.addr <= IMG_CTRL) //img_status is address 0  
+                slave_sel[IMG_IDX] = 1'b1;
+            else if(seq_bus.addr >= FIFO_CFG && seq_bus.addr <= FIFO_STATUS)
+                slave_sel[FIFO_IDX] = 1'b1;
+            else if (seq_bus.addr >= RX_PKT_CNT && seq_bus.addr <= CFG_MSG_CNT)
                 slave_sel[CNT_IDX] = 1'b1;
-            else if (master_addr >= SYS_CTRL && master_addr <= SYS_VERSION)
+            else if (seq_bus.addr >= SYS_CTRL && seq_bus.addr <= SYS_VERSION)
                 slave_sel[SYS_IDX] = 1'b1;
             else
                 addr_invalid = 1'b1;    
         end
 
     //broadcast from master to all RGF
-    assign led_bus.addr = regs_addr_t'(master_addr);
-    assign led_bus.wdata = master_wdata;
-    assign led_bus.wr_en = master_wen && slave_sel[LED_IDX];
-    
+    assign img_bus.addr = regs_addr_t'(seq_bus.addr);
+    assign img_bus.wdata = seq_bus.wdata;
+    assign img_bus.wr_en = seq_bus.wen && slave_sel[IMG_IDX];
+    assign img_bus.rd_en = seq_bus.ren && slave_sel[IMG_IDX];
 
-    assign pwm_bus.addr = regs_addr_t'(master_addr);
-    assign pwm_bus.wdata = master_wdata;
-    assign pwm_bus.wr_en = master_wen && slave_sel[PWM_IDX];
-    
+    assign fifo_bus.addr = regs_addr_t'(seq_bus.addr);
+    assign fifo_bus.wdata = seq_bus.wdata;
+    assign fifo_bus.wr_en = seq_bus.wen && slave_sel[FIFO_IDX];
+    assign fifo_bus.rd_en = seq_bus.ren && slave_sel[FIFO_IDX];
 
-    assign cnt_bus.addr = regs_addr_t'(master_addr); //read only - no data and no wr_en
+    assign cnt_bus.addr = regs_addr_t'(seq_bus.addr); //read only - no data and no wr_en
 
-    assign sys_bus.addr  = regs_addr_t'(master_addr);
-    assign sys_bus.wdata = master_wdata;
-    assign sys_bus.wr_en = master_wen && slave_sel[SYS_IDX];
-    assign sys_bus.rd_en = master_ren && slave_sel[SYS_IDX];
+    assign sys_bus.addr  = regs_addr_t'(seq_bus.addr);
+    assign sys_bus.wdata = seq_bus.wdata;
+    assign sys_bus.wr_en = seq_bus.wen && slave_sel[SYS_IDX];
+    assign sys_bus.rd_en = seq_bus.ren && slave_sel[SYS_IDX];
 
     //read selected rgf to master
     always_comb begin: rdata_mux
         unique case (1'b1)
-            slave_sel[LED_IDX]: master_rdata = led_bus.rdata;
-            slave_sel[PWM_IDX]: master_rdata = pwm_bus.rdata;
-            slave_sel[CNT_IDX]: master_rdata = cnt_bus.rdata;
-            slave_sel[SYS_IDX]: master_rdata = sys_bus.rdata;
-            default: master_rdata = '0;             //invalid address reads as 0
+            slave_sel[IMG_IDX]: seq_bus.rdata = img_bus.rdata;
+            slave_sel[FIFO_IDX]: seq_bus.rdata = fifo_bus.rdata;
+            slave_sel[CNT_IDX]: seq_bus.rdata = cnt_bus.rdata;
+            slave_sel[SYS_IDX]: seq_bus.rdata = sys_bus.rdata;
+            default: seq_bus.rdata = '0;             //invalid address reads as 0
         endcase
     end
 
     //error events
-    assign invalid_addr_evt = (master_wen || master_ren) && addr_invalid;
+    assign invalid_addr_evt = (seq_bus.wen || seq_bus.ren) && addr_invalid;
 
-    // read-only targets: the whole cnt_rgf, SYS_STATUS (R0C), SYS_VERSION (RO)
-    assign ro_wr_evt = master_wen && (slave_sel[CNT_IDX]        ||
-                                      master_addr == SYS_STATUS ||
-                                      master_addr == SYS_VERSION);
+    //read-only targets: the whole cnt_rgf, IMG_STATUS (RO), IMG_TX_MON (RO + R0C),
+    //FIFO_STATUS (RO + R0C), SYS_STATUS (R0C), SYS_VERSION (RO)
+    assign ro_wr_evt = seq_bus.wen && (slave_sel[CNT_IDX] ||
+                                      seq_bus.addr == IMG_STATUS ||
+                                      seq_bus.addr == IMG_TX_MON ||
+                                      seq_bus.addr == FIFO_STATUS ||
+                                      seq_bus.addr == SYS_STATUS ||
+                                      seq_bus.addr == SYS_VERSION);
 
-    // Read response to tx_fsm
-    assign master_rvalid = master_ren;
-    assign master_raddr  = master_addr;
+    //read response to the sequencer: valid in the same cycle as ren, also for an invalid address
+    assign seq_bus.rvalid = seq_bus.ren;
+
 
 endmodule                              
 

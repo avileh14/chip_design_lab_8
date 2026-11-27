@@ -2,27 +2,24 @@
 
 //   red   word = {R0,R1,R2,R3}   green word = {G0,G1,G2,G3}   blue word = {B0,B1,B2,B3}
 
-module rom #(
-    parameter int  DEPTH  = 16384,               // must match the tables below
-    parameter int  WIDTH  = 32,
-    localparam int ADDR_W = $clog2(DEPTH)
-)(
-    input  logic              clk,
-    input  logic [ADDR_W-1:0] addr,
-    output logic [WIDTH-1:0]  red_data,
-    output logic [WIDTH-1:0]  green_data,
-    output logic [WIDTH-1:0]  blue_data
+module rom 
+    import pkg_sys::*; (
+    input  logic                  clk,
+    input  logic [ROM_ADDR_W-1:0] addr,
+    output logic [ROM_WIDTH-1:0]  red_data,
+    output logic [ROM_WIDTH-1:0]  green_data,
+    output logic [ROM_WIDTH-1:0]  blue_data
 );
 
     // elaboration-time check (no hardware)
     generate
-        if (DEPTH != 16384 || WIDTH != 32) begin : G_SIZE_CHECK
+        if (ROM_DEPTH != 16384 || ROM_WIDTH != 32) begin : G_SIZE_CHECK
             $error("rom: the tables are 16384 x 32 - regenerate them from the .mem files");
         end
     endgenerate
 
     // red_hex.mem
-    logic [WIDTH-1:0] RED_TABLE [0:DEPTH-1] = '{
+    logic [ROM_WIDTH-1:0] RED_TABLE [0:ROM_DEPTH-1] = '{
         32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF,   //     0..   15
         32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF,   //    16..   31
         32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF,   //    32..   47
@@ -1050,7 +1047,7 @@ module rom #(
     };
 
     // green_hex.mem
-    logic [WIDTH-1:0] GREEN_TABLE [0:DEPTH-1] = '{
+    logic [ROM_WIDTH-1:0] GREEN_TABLE [0:ROM_DEPTH-1] = '{
         32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF,   //     0..   15
         32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF,   //    16..   31
         32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF,   //    32..   47
@@ -2078,7 +2075,7 @@ module rom #(
     };
 
     // blue_hex.mem
-    logic [WIDTH-1:0] BLUE_TABLE [0:DEPTH-1] = '{
+    logic [ROM_WIDTH-1:0] BLUE_TABLE [0:ROM_DEPTH-1] = '{
         32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF,   //     0..   15
         32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF,   //    16..   31
         32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF, 32'hFFFFFFFF,   //    32..   47

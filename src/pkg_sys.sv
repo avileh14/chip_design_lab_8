@@ -32,6 +32,7 @@ package pkg_sys;
     parameter int IMG_HEIGHT = 256;                                   // rows    (fixed by the RGB ROMs)
     parameter int IMG_WIDTH  = 256;                                   // columns
     parameter int IMG_DIM_W  = 10;                                    // row / col width ("limit to 10 bits")
+    parameter int ROM_WIDTH  = 32;
     parameter int ROM_DEPTH  = IMG_HEIGHT*IMG_WIDTH/PUSH_BYTES_NUM;   // 16384 words, 4 pixels each
     parameter int ROM_ADDR_W = $clog2(ROM_DEPTH);                     // 14
 
