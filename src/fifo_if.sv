@@ -9,8 +9,7 @@ logic [FIFO_WIDTH-1:0] pop_px;
 logic wr_en, rd_en;
 logic [$clog2(FIFO_DEPTH)-1:0] level;
 logic almost_full, full, almost_empty, empty, overflow, underflow;
-logic [$clog2(FIFO_DEPTH)-1:0] almost_full_threshold, almost_empty_threshold; 
-logic cfg;                                                                      // needs an update depending on the size of the rgf
+logic [$clog2(FIFO_DEPTH)-1:0] almost_full_threshold, almost_empty_threshold;                                                                   // needs an update depending on the size of the rgf
 
 modport fifo (
     input wr_en, rd_en, red_push_px, green_push_px, blue_push_px,
