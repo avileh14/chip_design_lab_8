@@ -6,8 +6,7 @@
 module tx_fsm 
     import pkg_sys::*;
 #(
-    localparam int MSG_LEN = 16,                //bytes in evety tx message
-    localparam int MSG_W = MSG_LEN*BYTE         //128
+    localparam int MSG_W = MSG_LEN*BYTE         //128, MSG_LEN (bytes in every tx message) is in pkg_sys
 )(
     input logic clk,
     input logic rst_n,

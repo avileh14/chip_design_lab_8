@@ -87,18 +87,18 @@ package pkg_rgf;
   parameter logic [DATA_W-1:0] SYS_VERSION_VAL = 32'h0008_0001;    
   
   typedef enum logic [ADDR_W-1:0] {
-                IMG_STATUS    = 24'h0000,
-                IMG_TX_MON    = 24'h0004,
-                IMG_CTRL      = 24'h0008,
-                FIFO_CFG      = 24'h000C,
-                FIFO_STATUS   = 24'h0010,
-                RX_PKT_CNT    = 24'h0018,
-                TX_PKT_CNT    = 24'h001C,
-                COLOR_MSG_CNT = 24'h0020,
-                CFG_MSG_CNT   = 24'h0024,
-                SYS_CTRL      = 24'h0028,
-                SYS_STATUS    = 24'h002C,
-                SYS_VERSION   = 24'h0030
+                IMG_STATUS    = 'h0000,
+                IMG_TX_MON    = 'h0004,
+                IMG_CTRL      = 'h0008,
+                FIFO_CFG      = 'h000C,
+                FIFO_STATUS   = 'h0010,
+                RX_PKT_CNT    = 'h0018,
+                TX_PKT_CNT    = 'h001C,
+                COLOR_MSG_CNT = 'h0020,
+                CFG_MSG_CNT   = 'h0024,
+                SYS_CTRL      = 'h0028,
+                SYS_STATUS    = 'h002C,
+                SYS_VERSION   = 'h0030
   } regs_addr_t;
 
 endpackage
