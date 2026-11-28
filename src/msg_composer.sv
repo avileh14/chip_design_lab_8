@@ -18,8 +18,7 @@ module msg_composer
 #(
     parameter  int IMG_DIM_W = 10,                      // row / col width ("limit to 10 bits")
     localparam int RSP_ADDR_W = 12,                     // the address is echoed as 3 hex characters
-    localparam int MSG_BYTES = 16,                      // every TX message is 16 bytes
-    localparam int MSG_W     = MSG_BYTES*BYTE           // 128
+    localparam int MSG_W     = MSG_LEN*BYTE             // 128, MSG_LEN (bytes in every TX message) is in pkg_sys
 )(
     input  logic                  img_msg,              // 0 = RGF read response, 1 = image pixel
     input  logic [RSP_ADDR_W-1:0] rsp_addr,             // RGF response: address that was read (0x000..0xFFF,

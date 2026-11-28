@@ -10,6 +10,7 @@ package pkg_sys;
  //data
     parameter int BYTE = 8;                             //one sRGB channel / UART byte
     parameter int N_CH = 3;                             //{R, G, B}
+    parameter int MSG_LEN = 16;                         //bytes in every TX message
 
 //color-pwm path
     parameter int N_LED = 2;                            //index 0 = LED16, index 1 = LED17
