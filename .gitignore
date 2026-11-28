@@ -15,3 +15,5 @@ vivado/*.gen/
 xsim.dir/
 webtalk*
 .DS_Store
+# Lab 8 Vivado project - created locally by vivado/create_lab8_project.tcl, not kept in git
+vivado/lab_8.xpr
