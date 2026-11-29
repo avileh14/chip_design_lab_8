@@ -546,7 +546,7 @@ module tb_sequencer;
             begin : pc_messages                 // the PC reads: send them and wait until their responses are out
                 run_pc_list(0, 3);              // lines 0->2, each one waits for the previous one to finish
                 for (int i = 1; i <= 3; i++) begin
-                    wait (response_count >= ($clog2(ROM_WIDTH*ROM_DEPTH*3))'(i));
+                    wait (response_count >= i);
                     $display("[%0t] response to PC read %0d is out, pixel_count = %0d, %0d cycles after the first request",
                              $time, i-1, pixel_count, ($time - clk_cycles) / 64'(CLK_PERIOD));
                 end
