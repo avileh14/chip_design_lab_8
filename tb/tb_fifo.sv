@@ -5,7 +5,7 @@
 //and fifo_rgf (the almost_full / almost_empty thresholds).
 //Reference model: a queue of pixels - every pushed word adds its 4 pixels {Rk,Gk,Bk} (k = 0..3),
 //every pop is compared with the head of the queue (the FIFO is show-ahead).
-//FIFO_DEPTH = 8, the FIFO holds 7 pixels (full = one empty slot), thresholds after reset 6 / 2.
+//FIFO_DEPTH = 8, the FIFO holds 8 pixels (4-bit pointers: 3 address bits + a wrap bit), thresholds after reset 6 / 2.
 //Tests:
 //   1  reset (after power-up and in the middle)       6  almost_empty (threshold 2 and 1)
 //   2  write while full - overflow, word dropped        7  normal traffic, random data
@@ -112,7 +112,7 @@ module tb_fifo;
         n = model_q.size();
         check($sformatf("%s: level %0d expected %0d", where, fifo_bus.level, n), fifo_bus.level === n);
         check($sformatf("%s: empty %0d expected %0d", where, fifo_bus.empty, n == 0), fifo_bus.empty === (n == 0));
-        check($sformatf("%s: full %0d expected %0d", where, fifo_bus.full, n == FIFO_DEPTH-1), fifo_bus.full === (n === FIFO_DEPTH-1));
+        check($sformatf("%s: full %0d expected %0d", where, fifo_bus.full, n == FIFO_DEPTH), fifo_bus.full === (n === FIFO_DEPTH));
         check($sformatf("%s: almost_empty %0d expected %0d", where, fifo_bus.almost_empty, n <= fifo_bus.almost_empty_threshold),
             fifo_bus.almost_empty === (n <= fifo_bus.almost_empty_threshold));
         check($sformatf("%s: almost_full %0d expected %0d", where, fifo_bus.almost_full, n >= fifo_bus.almost_full_threshold),
@@ -120,13 +120,14 @@ module tb_fifo;
     endtask
 
 //push one word and pop one pixel in the same clock (wr_en and rd_en together), then 3 clocks as in push_word.
-//read: only if the FIFO is not empty (else underflow). write: the read frees a slot in the same clock,
-//so the FIFO is not full for this write (full uses the read pointer after this read)
+//read: only if the FIFO is not empty (else underflow).
+//write: only if the FIFO is not full - full does not look at a read in the same clock,
+//so a write to a full FIFO is dropped (overflow) even when a pixel is read in that clock
     task automatic push_and_pop(input logic [PUSH_WIDTH-1:0] r, g, b);
         logic [FIFO_WIDTH-1:0] expected_px;
         logic accepted;
         @(negedge clk);
-        accepted = !fifo_bus.full || !fifo_bus.empty;              // full with a read in the same clock is not full
+        accepted = !fifo_bus.full;                                  // a read in the same clock does not make room for this write
         if (!fifo_bus.empty) begin
             expected_px = model_q.pop_front();
             check($sformatf("push+pop: got %h expected %h", fifo_bus.pop_px, expected_px),
@@ -184,18 +185,16 @@ module tb_fifo;
         $display("Test 2: write while full");
         do_reset();
         push_word(32'hA0A1_A2A3, 32'hB0B1_B2B3, 32'hC0C1_C2C3);    // 4 pixels
-        push_word(32'hD0D1_D2D3, 32'hE0E1_E2E3, 32'hF0F1_F2F3);    // 3 more fit (= 7, full), the 4th waits in the buffer
-        pop_check();                                                // one pixel out - the waiting pixel is written
-        repeat (2) @(negedge clk);
-        check_flags("full, nothing waits in the buffer");           // 7 pixels: full = 1, almost_full = 1
+        push_word(32'hD0D1_D2D3, 32'hE0E1_E2E3, 32'hF0F1_F2F3);    // 4 more: 8 pixels, full
+        check_flags("full");                                        // 8 pixels: full = 1, almost_full = 1
         begin
             int ov_before;
             ov_before = overflow_cnt;
             push_word(32'h1111_1111, 32'h2222_2222, 32'h3333_3333); // FIFO full: this word must be dropped
             check($sformatf("overflow pulses: %0d expected 1", overflow_cnt - ov_before), overflow_cnt - ov_before == 1);
         end
-        check_flags("after the dropped word");                      // still 7, nothing changed
-        repeat (7) pop_check();                                     // the 7 pixels come out in order, not the dropped word
+        check_flags("after the dropped word");                      // still 8, nothing changed
+        repeat (8) pop_check();                                     // the 8 pixels come out in order, not the dropped word
         check_flags("empty again");
 
 //test 3: read while the FIFO is empty - underflow pulse, nothing is read, the contents do not change
@@ -218,15 +217,17 @@ module tb_fifo;
         $display("Test 4: burst stopped by full");
         do_reset();
         push_word(32'hA0A1_A2A3, 32'hB0B1_B2B3, 32'hC0C1_C2C3);    // 4 pixels
-        push_word(32'hD0D1_D2D3, 32'hE0E1_E2E3, 32'hF0F1_F2F3);    // 3 more fit (= 7, full), the 4th waits in the buffer
-        repeat (10) @(negedge clk);                                // the 4th pixel waits - the state must stay the same
-        check($sformatf("waiting: level %0d expected 7", fifo_bus.level), fifo_bus.level === 7);
+        push_word(32'hD0D1_D2D3, 32'hE0E1_E2E3, 32'hF0F1_F2F3);    // 8 pixels, full
+        repeat (3) pop_check();                                     // level 5
+        push_word(32'h0405_0607, 32'h1415_1617, 32'h2425_2627);    // 3 fit (= 8, full), the 4th waits in the buffer
+        repeat (10) @(negedge clk);                                 // the 4th pixel waits - the state must stay the same
+        check($sformatf("waiting: level %0d expected 8", fifo_bus.level), fifo_bus.level === 8);
         check("waiting: full is 1", fifo_bus.full === 1);
-        check($sformatf("waiting: model %0d expected 8", model_q.size()), model_q.size() == 8);
+        check($sformatf("waiting: model %0d expected 9", model_q.size()), model_q.size() == 9);
         pop_check();                                                // one pixel out - the waiting pixel is written
         repeat (2) @(negedge clk);
-        check_flags("full, nothing waits in the buffer");           // 7 pixels: full = 1, almost_full = 1
-        repeat (7) pop_check();                                     // all pixels in order, including the one that waited
+        check_flags("full, nothing waits in the buffer");           // 8 pixels: full = 1, almost_full = 1
+        repeat (8) pop_check();                                     // all pixels in order, including the one that waited
         check_flags("empty again");
 
 //test 5: almost_full - on exactly when level >= threshold (reset value 6), off below it,
@@ -235,9 +236,9 @@ module tb_fifo;
         do_reset();
         push_word(32'h0001_0203, 32'h1011_1213, 32'h2021_2223);    // level 4
         check_flags("level 4, almost_full = 0");
-        push_word(32'h3031_3233, 32'h4041_4243, 32'h5051_5253);    // level 7, one pixel waits in the buffer
-        pop_check();                                                // level 7 (the waiting pixel is written)
-        repeat (2) @(negedge clk);
+        push_word(32'h3031_3233, 32'h4041_4243, 32'h5051_5253);    // level 8, full
+        check_flags("level 8, almost_full = 1");
+        pop_check();                                                // level 7
         check_flags("level 7, almost_full = 1");
         pop_check();                                                // level 6 - exactly on the threshold
         check_flags("level 6, almost_full = 1");
@@ -298,22 +299,27 @@ module tb_fifo;
         check($sformatf("no overflow / underflow in normal traffic (%0d / %0d)", overflow_cnt, underflow_cnt),
               overflow_cnt == 1 && underflow_cnt == 1);          // the only pulses so far are from tests 2 and 3
 
-//test 8: write and read in the same clock - no priority, both happen
+//test 8: write and read in the same clock - no priority, both happen (if the FIFO is not full / not empty)
         $display("Test 8: write and read in the same clock");
 //8a: normal level - one pixel out, one word in
         do_reset();
         push_word(32'h0102_0304, 32'h1112_1314, 32'h2122_2324);    // level 4
         push_and_pop(32'h3132_3334, 32'h4142_4344, 32'h5152_5354); // -1 +4
         check_flags("8a: level 4 - 1 + 4 = 7");
-//8b: full - the read in the same clock makes room, the write is accepted, no overflow
+        while (model_q.size() > 0) pop_check();
+        check_flags("8a: empty again");
+//8b: full - full does not look at the read in the same clock: the pixel is read, the word is dropped (overflow)
+        push_word(32'h6162_6364, 32'h7172_7374, 32'h8182_8384);
+        push_word(32'h9192_9394, 32'hA1A2_A3A4, 32'hB1B2_B3B4);    // 8 pixels, full
         begin
             int ov_before;
             ov_before = overflow_cnt;
-            push_and_pop(32'h6162_6364, 32'h7172_7374, 32'h8182_8384); // full: -1 +4, pixels 1..3 wait in the buffer
-            check($sformatf("8b: full + write + read: overflow pulses %0d expected 0", overflow_cnt - ov_before),
-                  overflow_cnt == ov_before);
+            push_and_pop(32'hC1C2_C3C4, 32'hD1D2_D3D4, 32'hE1E2_E3E4); // full: one pixel out, the word is dropped
+            check($sformatf("8b: full + write + read: overflow pulses %0d expected 1", overflow_cnt - ov_before),
+                  overflow_cnt - ov_before == 1);
         end
-        while (model_q.size() > 0) pop_check();                     // all 10 pixels in order
+        check_flags("8b: level 7, the word was dropped");
+        while (model_q.size() > 0) pop_check();                     // the 7 pixels in order
         check_flags("8b: empty again");
 //8c: empty - the read is blocked (underflow), the write is accepted
         begin
@@ -333,14 +339,17 @@ module tb_fifo;
         push_word(32'h0A0B_0C0D, 32'h1A1B_1C1D, 32'h2A2B_2C2D);    // wr = 4
         repeat (4) pop_check();                                     // rd = 4
         repeat (3) @(negedge clk);
-        push_word(32'h3A3B_3C3D, 32'h4A4B_4C4D, 32'h5A5B_5C5D);    // wr = 8 -> 0
-        check($sformatf("9: write pointer wrapped (wr %0d < rd %0d)", dut.wr_pointer, dut.rd_pointer_q),
-              dut.wr_pointer < dut.rd_pointer_q);
+        push_word(32'h3A3B_3C3D, 32'h4A4B_4C4D, 32'h5A5B_5C5D);    // wr = 8: address 0, wrap bit 1
+        check($sformatf("9: write pointer wrapped (wr address %0d < rd address %0d, wrap bits %b / %b)",
+                        dut.wr_pointer[FIFO_ADDR-1:0], dut.rd_pointer_q[FIFO_ADDR-1:0],
+                        dut.wr_pointer[FIFO_ADDR], dut.rd_pointer_q[FIFO_ADDR]),
+              dut.wr_pointer[FIFO_ADDR-1:0] < dut.rd_pointer_q[FIFO_ADDR-1:0] &&
+              dut.wr_pointer[FIFO_ADDR] != dut.rd_pointer_q[FIFO_ADDR]);
         check_flags("9: level 4 after the wrap");
         repeat (3) pop_check();                                     // rd = 7
-        push_word(32'h6A6B_6C6D, 32'h7A7B_7C7D, 32'h8A8B_8C8D);    // wr = 4, level 1 + 4 = 5
-        check_flags("9: level 5, wr 4 / rd 7");
-        repeat (5) pop_check();                                     // rd 7 -> 0 -> 4
+        push_word(32'h6A6B_6C6D, 32'h7A7B_7C7D, 32'h8A8B_8C8D);    // wr address 4, level 1 + 4 = 5
+        check_flags("9: level 5, wr address 4 / rd address 7");
+        repeat (5) pop_check();                                     // rd address 7 -> 0 -> 4
         check_flags("9: empty again");
 
 //test 10: wr_en while the FIFO is full AND a pixel still waits in the buffer.
@@ -351,23 +360,25 @@ module tb_fifo;
         $display("Test 10: wr_en while full with a pixel waiting in the buffer");
         do_reset();
         push_word(32'hA0A1_A2A3, 32'hB0B1_B2B3, 32'hC0C1_C2C3);    // word A: 4 pixels
-        push_word(32'hD0D1_D2D3, 32'hE0E1_E2E3, 32'hF0F1_F2F3);    // word B: 3 pixels in (full), pixel B3 waits
-        check("full with a pixel waiting", fifo_bus.full === 1 && model_q.size() == 8);
+        push_word(32'hD0D1_D2D3, 32'hE0E1_E2E3, 32'hF0F1_F2F3);    // word B: 8 pixels, full
+        repeat (3) pop_check();                                     // level 5
+        push_word(32'h0405_0607, 32'h1415_1617, 32'h2425_2627);    // word C: 3 pixels in (full), pixel C3 waits
+        check("full with a pixel waiting", fifo_bus.full === 1 && model_q.size() == 9);
         begin
             int ov_before;
             ov_before = overflow_cnt;
-            push_word(32'h1111_1111, 32'h2222_2222, 32'h3333_3333); // word C while full: must be dropped completely
+            push_word(32'h1111_1111, 32'h2222_2222, 32'h3333_3333); // word D while full: must be dropped completely
             check($sformatf("overflow pulses: %0d expected 1", overflow_cnt - ov_before), overflow_cnt - ov_before == 1);
         end
-        repeat (7) pop_check();                                     // A0..A3, B0..B2
-        begin                                                       // the 8th pixel: B3, or a pixel of the dropped word C
-            logic [FIFO_WIDTH-1:0] b3;
+        repeat (8) pop_check();                                     // A3, B0..B3, C0..C2
+        begin                                                       // the 9th pixel: C3, or a pixel of the dropped word D
+            logic [FIFO_WIDTH-1:0] c3;
             @(negedge clk);
-            b3 = model_q.pop_front();
-            if (fifo_bus.pop_px === b3)
-                $display("  NOTE  the waiting pixel was kept (%h)", b3);
+            c3 = model_q.pop_front();
+            if (fifo_bus.pop_px === c3)
+                $display("  NOTE  the waiting pixel was kept (%h)", c3);
             else
-                $display("  NOTE  known behavior: the waiting pixel %h was replaced by %h of the dropped word", b3, fifo_bus.pop_px);
+                $display("  NOTE  known behavior: the waiting pixel %h was replaced by %h of the dropped word", c3, fifo_bus.pop_px);
             fifo_bus.rd_en = 1;
             @(negedge clk);
             fifo_bus.rd_en = 0;
