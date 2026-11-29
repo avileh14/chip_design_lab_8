@@ -18,7 +18,7 @@ set part       xc7a100tcsg324-1                      ;# Nexys A7-100T (same part
 set xpr        [file join $script_dir $proj_name.xpr]
 
 # testbenches that belong to Lab 8 (the old Lab 7 TBs in tb/ do not compile with the Lab 8 code)
-set lab8_tbs   {tb_fifo.sv}
+set lab8_tbs   {tb_fifo.sv tb_sequencer.sv}
 
 # --- open or create the project ---
 if {[llength [get_projects -quiet]] && [get_property NAME [current_project]] ne $proj_name} {
