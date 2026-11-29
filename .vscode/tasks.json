@@ -2,6 +2,37 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "SPV: Run TraceSim (waves in TraceWave)",
+      "type": "shell",
+      "command": "/Users/dekelsrur/fpga-tools/bin/fpga trsim",
+      "detail": "Pick a testbench; TraceSim runs it, then the waves open in TraceWave (Screen Sharing, password: spv).",
+      "options": { "cwd": "${workspaceFolder}", "env": { "LAB_TB": "${input:spvTb}" } },
+      "problemMatcher": [{ "owner": "tracesim", "fileLocation": "absolute", "pattern": { "regexp": "^(/[^:]+):(\\d+):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5 } }],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true, "showReuseMessage": false }
+    },
+    {
+      "label": "SPV: Run TraceSim (no waves)",
+      "type": "shell",
+      "command": "/Users/dekelsrur/fpga-tools/bin/fpga trsim --no-wave",
+      "detail": "Pick a testbench; TraceSim runs it, output only.",
+      "options": { "cwd": "${workspaceFolder}", "env": { "LAB_TB": "${input:spvTb}" } },
+      "problemMatcher": [{ "owner": "tracesim", "fileLocation": "absolute", "pattern": { "regexp": "^(/[^:]+):(\\d+):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5 } }],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true, "showReuseMessage": false }
+    },
+    {
+      "label": "SPV: Open the last TraceSim waves in TraceWave",
+      "type": "shell",
+      "command": "/Users/dekelsrur/fpga-tools/bin/fpga trwav",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "SPV: Close TraceWave (frees its licence seat)",
+      "type": "shell",
+      "command": "/Users/dekelsrur/spv-docker/bin/spv close",
+      "problemMatcher": []
+    },
+    {
       "label": "FPGA: Lint (Verilator)",
       "type": "shell",
       "command": "${workspaceFolder}/../vscode-fpga/tools/vmake",
@@ -316,6 +347,13 @@
     }
   ],
   "inputs": [
+    {
+      "id": "spvTb",
+      "type": "pickString",
+      "description": "Testbench to run in TraceSim",
+      "options": ["tb_sequencer", "tb_fifo", "tb_chip_top", "tb_parser", "tb_rgf"],
+      "default": "tb_sequencer"
+    },
     {
       "id": "tbName",
       "type": "promptString",
