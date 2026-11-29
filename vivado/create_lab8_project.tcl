@@ -17,8 +17,11 @@ set proj_name  lab_8
 set part       xc7a100tcsg324-1                      ;# Nexys A7-100T (same part as Labs 5-7)
 set xpr        [file join $script_dir $proj_name.xpr]
 
-# testbenches that belong to Lab 8 (the old Lab 7 TBs in tb/ do not compile with the Lab 8 code)
-set lab8_tbs   {tb_fifo.sv tb_sequencer.sv}
+# every .sv in tb/ is added to the simulation sources.
+# old Lab 7 testbenches that do not compile with the Lab 8 code are added but DISABLED
+# (shown in the project, not compiled) - otherwise one of them would stop every simulation.
+# when a TB is rewritten for Lab 8, remove its name from this list and run the script again.
+set disabled_tbs {tb_chip_top.sv tb_parser.sv tb_rgf.sv tb_rom.sv}
 
 # --- open or create the project ---
 if {[llength [get_projects -quiet]] && [get_property NAME [current_project]] ne $proj_name} {
@@ -63,16 +66,24 @@ remove_deleted sources_1
 add_missing constrs_1 [file join $root constr lab8.xdc]
 remove_deleted constrs_1
 
-# --- testbenches ---
-foreach t $lab8_tbs {
-    set p [file join $root tb $t]
-    if {[file exists $p]} { add_missing sim_1 $p }
+# --- testbenches: every .sv in tb/ ---
+foreach p [lsort [glob -nocomplain [file join $root tb *.sv]]] {
+    add_missing sim_1 $p
+    set f [get_files -of_objects [get_filesets sim_1] $p]
+    if {[lsearch -exact $disabled_tbs [file tail $p]] >= 0} {
+        set_property is_enabled false $f
+    } else {
+        set_property is_enabled true $f
+    }
 }
 remove_deleted sim_1
 
 # --- tops ---
 set_property top chip_top [get_filesets sources_1]
-if {[llength [get_files -quiet -of_objects [get_filesets sim_1] *tb_fifo.sv]]} {
+# simulation top: tb_fifo the first time only - later keep what was chosen with "Set as Top"
+set sim_top [get_property top [get_filesets sim_1]]
+if {($sim_top eq "" || [lsearch -exact $disabled_tbs "$sim_top.sv"] >= 0) &&
+    [llength [get_files -quiet -of_objects [get_filesets sim_1] *tb_fifo.sv]]} {
     set_property top tb_fifo [get_filesets sim_1]
 }
 update_compile_order -fileset sources_1
@@ -81,5 +92,7 @@ update_compile_order -fileset sim_1
 puts "--- sources_1 ---"
 foreach f [get_files -of_objects [get_filesets sources_1]] { puts "  [file tail $f]" }
 puts "--- sim_1 (testbenches) ---"
-foreach f [get_files -quiet -of_objects [get_filesets sim_1]] { puts "  [file tail $f]" }
+foreach f [get_files -quiet -of_objects [get_filesets sim_1]] {
+    if {[get_property is_enabled $f]} { puts "  [file tail $f]" } else { puts "  [file tail $f]   (disabled - Lab 7 TB)" }
+}
 puts "project ready: $xpr"
