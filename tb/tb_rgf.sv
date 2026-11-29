@@ -312,6 +312,19 @@ module tb_rgf;
                                   RX_PKT_CNT, TX_PKT_CNT, COLOR_MSG_CNT, CFG_MSG_CNT,
                                   SYS_CTRL, SYS_STATUS, SYS_VERSION};
 
+    //result of one test step: pass if no checker reported an error since the previous step
+    int err0 = 0;                               // n_errors at the start of the current step
+    int chk0 = 0;                               // n_checked at the start of the current step
+
+    task automatic step_result (input string name);
+        if (n_errors == err0)
+            $display("  pass  %s (%0d accesses checked)", name, n_checked - chk0);
+        else
+            $display("  FAIL  %s (%0d errors in %0d accesses)", name, n_errors - err0, n_checked - chk0);
+        err0 = n_errors;
+        chk0 = n_checked;
+    endtask
+
     task automatic reset ();
         rst_n = 0;
         repeat (2) @(posedge clk);
@@ -432,6 +445,7 @@ module tb_rgf;
 
         $display("--- 1. reset values");
         read_all();
+        step_result("reset values of all the registers");
 
         $display("--- 2. RW registers: write, read back, reserved bits read 0");
         wr(FIFO_CFG, 32'hFFFF_FFFF);  rd(FIFO_CFG);
@@ -439,6 +453,7 @@ module tb_rgf;
         wr(FIFO_CFG, 32'h0000_0016);  rd(FIFO_CFG);
         wr(SYS_CTRL, 32'hFFFF_FFFC);  rd(SYS_CTRL);     // enable = 0
         wr(SYS_CTRL, 32'h0000_0002);  rd(SYS_CTRL);     // enable = 1
+        step_result("write and read back, reserved bits read 0");
 
         $display("--- 3. write to read-only registers: each one sets ro_wr_err");
         wr_ro(IMG_STATUS);   wr_ro(IMG_TX_MON);     wr_ro(FIFO_STATUS);
@@ -446,6 +461,7 @@ module tb_rgf;
         wr_ro(SYS_STATUS);   wr_ro(SYS_VERSION);
         rd(SYS_STATUS);                                 // already cleared
         read_all();                                     // nothing was changed
+        step_result("writes to read-only registers are blocked and set ro_wr_err");
 
         $display("--- 4. illegal addresses: each one reads 0 and sets invalid_addr_err");
         bad_access(0, 24'h000014);                      // hole in the map
@@ -461,6 +477,7 @@ module tb_rgf;
         rd(24'h000100);
         rd(SYS_STATUS);
         read_all();                                     // nothing was changed
+        step_result("illegal addresses read 0 and set invalid_addr_err");
 
         $display("--- 5. IMG_CTRL.start and SYS_CTRL.sw_rst are self-clearing pulses");
         wr(IMG_CTRL, 32'h0000_0001);  rd(IMG_CTRL);
@@ -472,6 +489,7 @@ module tb_rgf;
         wr(SYS_CTRL, 32'h0000_0003);  rd(SYS_CTRL);     // sw_rst pulse, enable stays 1
         wr(SYS_CTRL, 32'h0000_0001);  rd(SYS_CTRL);     // sw_rst pulse, enable = 0
         wr(SYS_CTRL, 32'h0000_0002);
+        step_result("start and sw_rst are one-cycle pulses and read 0");
 
         $display("--- 6. sticky flags (R0C): set by a hardware pulse, cleared by a read");
         img_complete = 1;   idle();  img_complete = 0;
@@ -481,12 +499,14 @@ module tb_rgf;
         fifo_underflow = 1; idle();  fifo_underflow = 0;
         rd(FIFO_CFG);                                   // must not clear FIFO_STATUS
         rd(IMG_TX_MON);  rd(FIFO_STATUS);  rd(IMG_TX_MON);  rd(FIFO_STATUS);
+        step_result("sticky flags are set by a pulse and cleared by a read");
 
         $display("--- 7. start is blocked while complete / error is set");
         img_complete = 1;   idle();  img_complete = 0;
         wr(IMG_CTRL, 32'h0000_0001);                    // blocked
         rd(IMG_TX_MON);                                 // clears complete
         wr(IMG_CTRL, 32'h0000_0001);                    // accepted
+        step_result("start blocked while complete is set, accepted after the read");
 
         $display("--- 8. a new event in the same cycle as the clearing read wins");
         img_complete = 1;  fifo_overflow = 1;           // the events stay active during the reads
@@ -497,35 +517,43 @@ module tb_rgf;
         img_complete = 0;  fifo_overflow = 0;
         idle();
         rd(IMG_TX_MON);  rd(IMG_TX_MON);  rd(FIFO_STATUS);  rd(FIFO_STATUS);
+        step_result("an event in the cycle of the clearing read is kept");
 
         $display("--- 9. counters");
         rx_pkt = 1;  cfg_msg = 1;    idle(5);  rx_pkt = 0;  cfg_msg = 0;
         rx_pkt = 1;  color_msg = 1;  idle(2);  rx_pkt = 0;  color_msg = 0;
         tx_pkt = 1;  idle(7);  tx_pkt = 0;
         rd(RX_PKT_CNT);  rd(TX_PKT_CNT);  rd(COLOR_MSG_CNT);  rd(CFG_MSG_CNT);
+        step_result("counters count every pulse");
 
         $display("--- 10. status registers follow the hardware inputs");
         img_idle = 0;  img_row = 10'd255;  img_col = 10'd17;
-        fifo_level = 4'd7;  fifo_full = 1;  fifo_empty = 0;  fifo_almost_full = 1;  fifo_almost_empty = 0;
+        fifo_level = 4'd8;  fifo_full = 1;  fifo_empty = 0;  fifo_almost_full = 1;  fifo_almost_empty = 0;
         rd(IMG_STATUS);  rd(IMG_TX_MON);  rd(FIFO_STATUS);
         img_idle = 1;  img_row = 10'd0;  img_col = 10'd255;
         fifo_level = 4'd3;  fifo_full = 0;  fifo_almost_full = 0;
         rd(IMG_STATUS);  rd(IMG_TX_MON);  rd(FIFO_STATUS);
         hw_quiet();
+        step_result("status registers follow the hardware inputs");
 
         $display("--- 11. random: %0d cycles of random accesses and random hardware events", N_RANDOM);
         random_test();
+        step_result("random accesses and random hardware events");
 
         //final checks
         data_display();
-        if (n_checked != n_sent)
+        if (n_checked != n_sent) begin
             $error("%0d accesses were checked, %0d were sent", n_checked, n_sent);
+            n_errors++;
+        end
         all_reached = (n_reads > 0 && n_writes > 0 && n_bad_addr > 0 && n_ro_wr > 0 && n_r0c_clear > 0 &&
                        n_set_wins > 0 && n_start_ok > 0 && n_start_blocked > 0 && n_sw_rst > 0 && n_b2b > 0);
-        if (!all_reached)
+        if (!all_reached) begin
             $error("not every situation of the test plan was reached");
+            n_errors++;
+        end
 
-        if (n_errors == 0 && n_checked == n_sent && all_reached)
+        if (n_errors == 0)
             $display("\n=== tb_rgf PASSED: %0d accesses checked, 0 errors ===", n_checked);
         else
             $display("\n=== tb_rgf FAILED: %0d errors ===", n_errors);

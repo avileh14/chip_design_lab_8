@@ -26,6 +26,7 @@ module tb_chip_top;
     localparam bit FULL_IMAGE = 0;              // 1 = receive the whole image at the end (long simulation)
     localparam int N_PIXELS   = IMG_HEIGHT*IMG_WIDTH;   // 65536
     localparam int TIMEOUT_CYCLES = FULL_IMAGE ? 400_000_000 : 100_000_000;
+    localparam int PIX_TIMEOUT = 40;            // message times without a new pixel message before wait_pixels gives up
 
     logic clk = 0;
     logic cpu_resetn = 0;
@@ -78,6 +79,7 @@ module tb_chip_top;
 
 //PC receiver - samples uart_txd, builds 16-byte messages and checks each one. 
     int n_errors = 0;
+    int n_pix_errors = 0;                       // pixel messages with a wrong row / column / colour
 
     logic [BYTE-1:0]   rx_b;                    // byte that is being received
     logic [BYTE-1:0]   msg [MSG_LEN];           // message that is being received
@@ -106,9 +108,11 @@ module tb_chip_top;
             row   = {msg[2],  msg[3],  msg[4]};
             col   = {msg[7],  msg[8],  msg[9]};
             pixel = {msg[12], msg[13], msg[14]};
-            if (row != (exp_pix / IMG_WIDTH) || col != (exp_pix % IMG_WIDTH) ||
+            if (row !== 24'(exp_pix / IMG_WIDTH) || col !== 24'(exp_pix % IMG_WIDTH) ||
                 pixel !== {exp_red, exp_green, exp_blue}) begin
-                $error("[%0t] pixel %0d: got row %0d col %0d rgb %06h, expected row %0d col %0d rgb %06h",
+                n_pix_errors++;
+                if (n_pix_errors <= 10)                                 // print only the first 10, count all of them
+                    $error("[%0t] pixel %0d: got row %0d col %0d rgb %06h, expected row %0d col %0d rgb %06h",
                        $time, pixel_count, row, col, pixel,
                        exp_pix / IMG_WIDTH, exp_pix % IMG_WIDTH, {exp_red, exp_green, exp_blue});
                 n_errors++;
@@ -191,7 +195,16 @@ module tb_chip_top;
 
     // one UART byte to the chip. Like a PC with RTS/CTS flow control: waits while uart_rts is high
     task automatic send_byte (input logic [BYTE-1:0] b);
-        while (uart_rts) @(negedge clk);
+        int waited;
+        waited = 0;
+        while (uart_rts && waited < 100*MSG_CLKS) begin // the PC waits while the FPGA is busy, but not forever
+            @(negedge clk);
+            waited++;
+        end
+        if (uart_rts) begin
+            $error("[%0t] FAIL  uart_rts is stuck high, the byte is sent anyway", $time);
+            n_errors++;
+        end
         uart_rxd = 0;                                   // start bit
         repeat (CPB) @(negedge clk);
         for (int i = 0; i < BYTE; i++) begin
@@ -248,8 +261,25 @@ module tb_chip_top;
         check($sformatf("%s: read 0x%08h, expected 0x%08h", name, rd_val, expected), rd_val === expected);
     endtask
 
-    task automatic wait_pixels (input int n);           // until n pixel messages were received
-        while (pixel_count < n) @(posedge clk);
+    // wait until n pixel messages were received.
+    // gives up (and reports) if no new pixel message arrives for PIX_TIMEOUT message times
+    task automatic wait_pixels (input int n);
+        int last, quiet;
+        last  = pixel_count;
+        quiet = 0;
+        while (pixel_count < n && quiet < PIX_TIMEOUT*MSG_CLKS) begin
+            @(posedge clk);
+            if (pixel_count != last) begin
+                last  = pixel_count;
+                quiet = 0;
+            end
+            else quiet++;
+        end
+        if (pixel_count < n) begin
+            $error("[%0t] FAIL  the pixel stream stopped: %0d pixel messages received, waiting for %0d",
+                   $time, pixel_count, n);
+            n_errors++;
+        end
     endtask
 
     // wait some time and check that no pixel message arrives
@@ -263,6 +293,8 @@ module tb_chip_top;
 
 //initial
     int count0;
+    int err0;                                   // n_errors at the start of the current step
+    int waited;
     logic level_ok;
 
     initial begin
@@ -299,13 +331,16 @@ module tb_chip_top;
         check("no pixel message before start", pixel_count == 0);
 
         $display("--- 4. start image");
+        err0 = n_errors;
         write_message(IMG_CTRL[11:0], 32'h0000_0001);
         wait_pixels(3);
         read_check(IMG_STATUS[11:0], 32'h0004_0100, "IMG_STATUS ready = 0 during the image");
         write_message(IMG_CTRL[11:0], 32'h0000_0001);           // start during an image: ignored
         wait_pixels(pixel_count + 3);
+        check("start during an image is ignored, the stream continues in order", n_errors == err0);
 
         $display("--- 5. reads in the middle of the image");
+        err0 = n_errors;
         read_reg(IMG_TX_MON[11:0]);
         $display("        IMG_TX_MON = 0x%08h (row %0d, col %0d), pixels received: %0d",
                  rd_val, rd_val[9:0], rd_val[19:10], pixel_count);
@@ -324,7 +359,7 @@ module tb_chip_top;
             wait_pixels(pixel_count + 3);
         end
         check("FIFO_STATUS during the image: level <= FIFO_DEPTH, no overflow, no underflow", level_ok);
-        check("16 reads answered between the pixel messages", n_errors == 0);
+        check("16 reads answered between the pixel messages", n_errors == err0);
 
         $display("--- 6. CTS back pressure from the PC");
         wait_pixels(pixel_count + 2);
@@ -335,20 +370,26 @@ module tb_chip_top;
         repeat (3*MSG_CLKS) @(posedge clk);
         check("read during CTS: no response yet, RTS is high", response_count == count0 && uart_rts === 1'b1);
         uart_cts = 0;
-        while (response_count == count0) @(posedge clk);
-        check("response arrives after CTS drops", rsp_addr === FIFO_STATUS[11:0]);
+        waited = 0;
+        while (response_count == count0 && waited < 60*MSG_CLKS) begin
+            @(posedge clk);
+            waited++;
+        end
+        check("response arrives after CTS drops", response_count != count0 && rsp_addr === FIFO_STATUS[11:0]);
         wait_pixels(pixel_count + 4);
 
         $display("--- 7. SYS_CTRL.enable = 0 pauses the image, = 1 resumes");
+        err0 = n_errors;
         write_message(SYS_CTRL[11:0], 32'h0000_0000);
         check_stream_stopped("no pixel message while enable = 0");
         read_check(SYS_CTRL[11:0], 32'h0000_0000, "registers are still served");
         write_message(SYS_CTRL[11:0], 32'h0000_0002);
         wait_pixels(pixel_count + 6);
-        check("stream resumed after enable = 1", n_errors == 0);
+        check("stream resumed after enable = 1", n_errors == err0);
 
         wait_pixels(N_SHORT);
-        check($sformatf("%0d pixels received in order, same as the ROM", pixel_count), n_errors == 0);
+        check($sformatf("%0d pixels received in order, same as the ROM", pixel_count),
+              pixel_count >= N_SHORT && n_pix_errors == 0);
 
         $display("--- 8. SW reset in the middle of the image");
         ignore_rx = 1;                                          // the message in flight is cut by the reset
@@ -368,11 +409,12 @@ module tb_chip_top;
 
         exp_pix = 0;                                            // a new image starts from pixel (0,0)
         count0 = pixel_count;
+        err0 = n_errors;
         write_message(IMG_CTRL[11:0], 32'h0000_0001);
 
         if (!FULL_IMAGE) begin
             wait_pixels(count0 + 40);
-            check("new image after sw_rst starts from pixel (0,0)", n_errors == 0);
+            check("new image after sw_rst starts from pixel (0,0)", n_errors == err0);
         end
         else begin
             $display("--- 9. full image");
@@ -382,7 +424,7 @@ module tb_chip_top;
             end
             repeat (3*MSG_CLKS) @(posedge clk);
             check($sformatf("full image: %0d pixels, all in order, same as the ROM", pixel_count - count0),
-                  pixel_count == count0 + N_PIXELS && n_errors == 0);
+                  pixel_count == count0 + N_PIXELS && n_errors == err0);
             read_check(IMG_STATUS[11:0], 32'h0014_0100, "IMG_STATUS ready after the image");
             write_message(IMG_CTRL[11:0], 32'h0000_0001);       // blocked: complete is still set
             repeat (5*MSG_CLKS) @(posedge clk);
@@ -391,9 +433,10 @@ module tb_chip_top;
             read_check(IMG_TX_MON[11:0], 32'h0003_FCFF, "IMG_TX_MON complete cleared by the read");
             read_check(TX_PKT_CNT[11:0], pixel_count + response_count - tx_base, "TX_PKT_CNT = pixels + responses");
             exp_pix = 0;
+            err0 = n_errors;
             write_message(IMG_CTRL[11:0], 32'h0000_0001);       // accepted now
             wait_pixels(count0 + N_PIXELS + 20);
-            check("second image starts from pixel (0,0)", n_errors == 0);
+            check("second image starts from pixel (0,0)", n_errors == err0);
         end
 
         // summary
