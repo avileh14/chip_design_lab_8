@@ -1,5 +1,18 @@
 `timescale 1ns / 1ps
 
+//tb_fifo - self-checking testbench for seq_tx_img_fifo (the sequencer TX image FIFO)
+//The testbench plays the sequencer (push 3 ROM words with wr_en, pop pixels with rd_en)
+//and fifo_rgf (the almost_full / almost_empty thresholds).
+//Reference model: a queue of pixels - every pushed word adds its 4 pixels {Rk,Gk,Bk} (k = 0..3),
+//every pop is compared with the head of the queue (the FIFO is show-ahead).
+//FIFO_DEPTH = 8, the FIFO holds 7 pixels (full = one empty slot), thresholds after reset 6 / 2.
+//Tests:
+//   1  reset (after power-up and in the middle)       6  almost_empty (threshold 2 and 1)
+//   2  write while full - overflow, word dropped        7  normal traffic, random data
+//   3  read while empty - underflow, pointer kept      8  write and read in the same clock
+//   4  burst stopped by full, resumes after a read     9  pointer wrap 7 -> 0
+//   5  almost_full (threshold 6 and 4)                10  wr_en while full with a pixel waiting in the buffer
+
 module tb_fifo;
     import pkg_sys::*;
     import pkg_rgf::*;
@@ -41,7 +54,7 @@ module tb_fifo;
 
 //stop the simulation if it hangs
     initial begin
-        #100_000;
+        #1_000_000;
         $display("tb_fifo FAILED: timeout");
         $finish;
     end
@@ -104,6 +117,35 @@ module tb_fifo;
             fifo_bus.almost_empty === (n <= fifo_bus.almost_empty_threshold));
         check($sformatf("%s: almost_full %0d expected %0d", where, fifo_bus.almost_full, n >= fifo_bus.almost_full_threshold),
             fifo_bus.almost_full === (n >= fifo_bus.almost_full_threshold));    
+    endtask
+
+//push one word and pop one pixel in the same clock (wr_en and rd_en together), then 3 clocks as in push_word.
+//read: only if the FIFO is not empty (else underflow). write: the read frees a slot in the same clock,
+//so the FIFO is not full for this write (full uses the read pointer after this read)
+    task automatic push_and_pop(input logic [PUSH_WIDTH-1:0] r, g, b);
+        logic [FIFO_WIDTH-1:0] expected_px;
+        logic accepted;
+        @(negedge clk);
+        accepted = !fifo_bus.full || !fifo_bus.empty;              // full with a read in the same clock is not full
+        if (!fifo_bus.empty) begin
+            expected_px = model_q.pop_front();
+            check($sformatf("push+pop: got %h expected %h", fifo_bus.pop_px, expected_px),
+                  fifo_bus.pop_px === expected_px);
+        end
+        fifo_bus.red_push_px   = r;
+        fifo_bus.green_push_px = g;
+        fifo_bus.blue_push_px  = b;
+        fifo_bus.wr_en         = 1;
+        fifo_bus.rd_en         = 1;
+        if (accepted)
+            for (int k = 0; k < PUSH_BYTES_NUM; k++)
+                model_q.push_back({r[PUSH_WIDTH-1 - k*BYTE -: BYTE],
+                                   g[PUSH_WIDTH-1 - k*BYTE -: BYTE],
+                                   b[PUSH_WIDTH-1 - k*BYTE -: BYTE]});
+        @(negedge clk);
+        fifo_bus.wr_en = 0;
+        fifo_bus.rd_en = 0;
+        repeat (PUSH_BYTES_NUM-1) @(negedge clk);                   // wait for pixels 1..3
     endtask
 
     //reset in the middle of a test: inputs back to idle (and thresholds to their reset values),
@@ -239,7 +281,98 @@ module tb_fifo;
         fifo_bus.almost_empty_threshold = FIFO_AE_THR_RST;          // back to the reset value
         check_flags("empty again");
 
-        // ... the next tests will go here ...
+//test 7: normal traffic - random words, pushes and pops mixed in a random order (like the sequencer
+//and the TX), every pixel is checked against the model. push only when at most 3 pixels are inside,
+//so a word always fits completely (no overflow on purpose here). the pointers wrap many times
+        $display("Test 7: normal traffic, random data");
+        do_reset();
+        for (int i = 0; i < 300; i++) begin
+            if (model_q.size() <= 3 && (model_q.size() == 0 || $urandom_range(0, 1)))
+                push_word($urandom, $urandom, $urandom);
+            else
+                pop_check();
+        end
+        check_flags("after the random traffic");
+        while (model_q.size() > 0) pop_check();
+        check_flags("empty again");
+        check($sformatf("no overflow / underflow in normal traffic (%0d / %0d)", overflow_cnt, underflow_cnt),
+              overflow_cnt == 1 && underflow_cnt == 1);          // the only pulses so far are from tests 2 and 3
+
+//test 8: write and read in the same clock - no priority, both happen
+        $display("Test 8: write and read in the same clock");
+//8a: normal level - one pixel out, one word in
+        do_reset();
+        push_word(32'h0102_0304, 32'h1112_1314, 32'h2122_2324);    // level 4
+        push_and_pop(32'h3132_3334, 32'h4142_4344, 32'h5152_5354); // -1 +4
+        check_flags("8a: level 4 - 1 + 4 = 7");
+//8b: full - the read in the same clock makes room, the write is accepted, no overflow
+        begin
+            int ov_before;
+            ov_before = overflow_cnt;
+            push_and_pop(32'h6162_6364, 32'h7172_7374, 32'h8182_8384); // full: -1 +4, pixels 1..3 wait in the buffer
+            check($sformatf("8b: full + write + read: overflow pulses %0d expected 0", overflow_cnt - ov_before),
+                  overflow_cnt == ov_before);
+        end
+        while (model_q.size() > 0) pop_check();                     // all 10 pixels in order
+        check_flags("8b: empty again");
+//8c: empty - the read is blocked (underflow), the write is accepted
+        begin
+            int uf_before;
+            uf_before = underflow_cnt;
+            push_and_pop(32'h9192_9394, 32'hA1A2_A3A4, 32'hB1B2_B3B4);
+            check($sformatf("8c: empty + write + read: underflow pulses %0d expected 1", underflow_cnt - uf_before),
+                  underflow_cnt - uf_before == 1);
+        end
+        check_flags("8c: level 4, the read did not take the new pixel");
+        repeat (4) pop_check();
+        check_flags("8c: empty again");
+
+//test 9: pointer wrap 7 -> 0 - write pointer behind the read pointer as a number, level is still right
+        $display("Test 9: pointer wrap");
+        do_reset();
+        push_word(32'h0A0B_0C0D, 32'h1A1B_1C1D, 32'h2A2B_2C2D);    // wr = 4
+        repeat (4) pop_check();                                     // rd = 4
+        repeat (3) @(negedge clk);
+        push_word(32'h3A3B_3C3D, 32'h4A4B_4C4D, 32'h5A5B_5C5D);    // wr = 8 -> 0
+        check($sformatf("9: write pointer wrapped (wr %0d < rd %0d)", dut.wr_pointer, dut.rd_pointer_q),
+              dut.wr_pointer < dut.rd_pointer_q);
+        check_flags("9: level 4 after the wrap");
+        repeat (3) pop_check();                                     // rd = 7
+        push_word(32'h6A6B_6C6D, 32'h7A7B_7C7D, 32'h8A8B_8C8D);    // wr = 4, level 1 + 4 = 5
+        check_flags("9: level 5, wr 4 / rd 7");
+        repeat (5) pop_check();                                     // rd 7 -> 0 -> 4
+        check_flags("9: empty again");
+
+//test 10: wr_en while the FIFO is full AND a pixel still waits in the buffer.
+//the word is dropped and overflow pulses. NOTE (not an error): buffer_reg_q is loaded on every wr_en,
+//so the pixel that waits in the buffer is replaced by a pixel of the dropped word.
+//the sequencer never pushes while full (push_ok includes !full), so this cannot happen in the system -
+//the test documents the behavior (decision of the FIFO owner) and prints a NOTE instead of a FAIL
+        $display("Test 10: wr_en while full with a pixel waiting in the buffer");
+        do_reset();
+        push_word(32'hA0A1_A2A3, 32'hB0B1_B2B3, 32'hC0C1_C2C3);    // word A: 4 pixels
+        push_word(32'hD0D1_D2D3, 32'hE0E1_E2E3, 32'hF0F1_F2F3);    // word B: 3 pixels in (full), pixel B3 waits
+        check("full with a pixel waiting", fifo_bus.full === 1 && model_q.size() == 8);
+        begin
+            int ov_before;
+            ov_before = overflow_cnt;
+            push_word(32'h1111_1111, 32'h2222_2222, 32'h3333_3333); // word C while full: must be dropped completely
+            check($sformatf("overflow pulses: %0d expected 1", overflow_cnt - ov_before), overflow_cnt - ov_before == 1);
+        end
+        repeat (7) pop_check();                                     // A0..A3, B0..B2
+        begin                                                       // the 8th pixel: B3, or a pixel of the dropped word C
+            logic [FIFO_WIDTH-1:0] b3;
+            @(negedge clk);
+            b3 = model_q.pop_front();
+            if (fifo_bus.pop_px === b3)
+                $display("  NOTE  the waiting pixel was kept (%h)", b3);
+            else
+                $display("  NOTE  known behavior: the waiting pixel %h was replaced by %h of the dropped word", b3, fifo_bus.pop_px);
+            fifo_bus.rd_en = 1;
+            @(negedge clk);
+            fifo_bus.rd_en = 0;
+        end
+        check_flags("empty again");
 
         $display("\n=== %s (%0d errors) ===", errors ? "TEST FAILED" : "TEST PASSED", errors);
         $finish;
