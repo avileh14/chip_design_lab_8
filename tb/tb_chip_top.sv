@@ -1,304 +1,408 @@
-`timescale 1ns / 1ps
+`timescale 1ns/1ps
 
-// tb_chip_top - system-level testbench for Lab 7
+// tb_chip_top - system-level testbench for Lab 8
 //   The testbench plays the PC: it only touches the chip_top pins.
-//     uart_rxd : sends messages (8N1, LSB first)
-//     uart_txd : receives and decodes the 16-byte read responses
-//     led16/17 : measures the PWM high time per channel
-//   Register map (pkg_rgf):
-//     0x0000 LED_CTRL   0x0004 LED_PATTERN   0x0008 PWM_CFG
-//     0x000C RED_LUT    0x0010 GREEN_LUT     0x0014 BLUE_LUT
-//     0x0018 RX_PKT_CNT 0x001C TX_PKT_CNT    0x0020 COLOR_MSG_CNT  0x0024 CFG_MSG_CNT
-//     0x0028 SYS_CTRL   0x002C SYS_STATUS    0x0030 SYS_VERSION
+//     uart_rxd : sends write / read commands (8N1, LSB first), waits while uart_rts is high
+//     uart_txd : receives the 16-byte messages and checks every one of them
+//     uart_cts : back pressure from the PC
 //   Messages:
-//     write    {W A2 A1 A0 , V 00 DH1 DH0 , V 00 DL1 DL0}
+//     write    {W A2 A1 A0 , V 00 DH1 DH0 , V 00 DL1 DL0}    address = 3 ASCII hex characters, data = binary
 //     read     {R A2 A1 A0}
-//     response {R A2 A1 A0 , V 00 DH1 DH0 , V 00 DL1 DL0}    (16 bytes)
-//     color    {Rddd,Gddd,Bddd}   led select {L016} / {L017}
+//     response {R A2 A1 A0 , V 00 DH1 DH0 , V 00 DL1 DL0}
+//     pixel    {R R2 R1 R0 , C C2 C1 C0 , P R  G  B}         row / col = 24-bit binary
+//   The expected pixels come from a second instance of the ROM (u_ref_rom).
+
 
 module tb_chip_top;
     import pkg_sys::*;
+    import pkg_rgf::*;
 
-    localparam int CPB    = 32;                 // clocks per UART bit in simulation (16x oversampling)
-    localparam int T_BIT  = CPB * 10;           // one bit = 320 ns
-    localparam int SLOTS  = PWM_SLOTS_DEF;      // chip_top default PWM resolution (1024)
-    localparam int RSP_LEN = 16;                // bytes in a read response
-    localparam int R = 2, G = 1, B = 0;         // channel index in led16 / led17
+    localparam int CLK_PERIOD = 10;             // ns, 100 MHz (timescale is 1ns)
+    localparam int CPB        = 16;             // clocks per UART bit in simulation (the chip default is 100 = 1 Mbps)
+    localparam int BYTE_CLKS  = 10*CPB;         // one UART byte: start + 8 data + stop
+    localparam int MSG_CLKS   = MSG_LEN*BYTE_CLKS;      // one 16-byte message
+    localparam int N_SHORT    = 16_000;         // pixels to receive in the first image. The image starts with 13,971
+                                                // white pixels: fewer than ~14,500 does not check any colour
+    localparam bit FULL_IMAGE = 0;              // 1 = receive the whole image at the end (long simulation)
+    localparam int N_PIXELS   = IMG_HEIGHT*IMG_WIDTH;   // 65536
+    localparam int TIMEOUT_CYCLES = FULL_IMAGE ? 400_000_000 : 100_000_000;
 
-    // register addresses
-    localparam logic [23:0] A_LED_CTRL    = 24'h000000;
-    localparam logic [23:0] A_LED_PATTERN = 24'h000004;
-    localparam logic [23:0] A_PWM_CFG     = 24'h000008;
-    localparam logic [23:0] A_RED_LUT     = 24'h00000C;
-    localparam logic [23:0] A_GREEN_LUT   = 24'h000010;
-    localparam logic [23:0] A_BLUE_LUT    = 24'h000014;
-    localparam logic [23:0] A_RX_PKT_CNT  = 24'h000018;
-    localparam logic [23:0] A_TX_PKT_CNT  = 24'h00001C;
-    localparam logic [23:0] A_COLOR_CNT   = 24'h000020;
-    localparam logic [23:0] A_CFG_CNT     = 24'h000024;
-    localparam logic [23:0] A_SYS_CTRL    = 24'h000028;
-    localparam logic [23:0] A_SYS_STATUS  = 24'h00002C;
-    localparam logic [23:0] A_SYS_VERSION = 24'h000030;
-    localparam logic [23:0] A_UNMAPPED    = 24'h000100;
+    logic clk = 0;
+    logic cpu_resetn = 0;
+    logic uart_rxd = 1;                         // PC -> FPGA, idle = 1
+    logic uart_cts = 0;                         // PC -> FPGA flow control, 0 = PC can receive
+    logic uart_txd;                             // FPGA -> PC
+    logic uart_rts;                             // FPGA -> PC flow control, 1 = FPGA is busy
 
 //DUT signals
-    logic clk = 0, cpu_resetn = 0;
-    logic btnc = 0, btnu = 0, btnd = 0, btnl = 0, btnr = 0;
-    logic uart_rxd = 1;                         // UART line idles high
-    logic uart_txd;
-    logic [2:0] led16, led17;                   // {R, G, B}
-    logic [7:0] an;
-    logic [6:0] seg;
-    logic dp;
-
-//tb bookkeeping
-    int errors = 0;
-    int rx_n   = 0;                             // bytes received by the PC model
-    logic [7:0] rx_char [4096];                 // bytes sent by the FPGA
-    int hi16 [3], hi17 [3];                     // PWM high cycles per channel
-
-    // short times for simulation: UART 32 clocks/bit, debounce 10 clocks, fast display refresh
-    chip_top #(
-        .CLKS_PER_BIT    (CPB),
-        .DEBOUNCE_CYCLES (10),
-        .REFRESH_DIV     (4)
-    ) dut (
+    chip_top #(.CLKS_PER_BIT(CPB)) dut (
         .clk        (clk),
         .cpu_resetn (cpu_resetn),
-        .btnc       (btnc),
-        .btnu       (btnu),
-        .btnd       (btnd),
-        .btnl       (btnl),
-        .btnr       (btnr),
         .uart_rxd   (uart_rxd),
+        .uart_cts   (uart_cts),
         .uart_txd   (uart_txd),
-        .led16      (led16),
-        .led17      (led17),
-        .an         (an),
-        .seg        (seg),
-        .dp         (dp)
+        .uart_rts   (uart_rts)
+    );
+//clock
+    always #(CLK_PERIOD/2) clk = ~clk;
+
+    int sim_cycles = 0;
+
+    always @(posedge clk) begin : clock_timeout
+        sim_cycles <= sim_cycles + 1;
+        if (sim_cycles == TIMEOUT_CYCLES)
+            $fatal(1, "[%0t] TIMEOUT: the test did not finish in %0d cycles", $time, TIMEOUT_CYCLES);
+    end
+
+//refernce rom - the same rom module as inside the chip, used only to know what the next pixel must be.
+
+    int exp_pix = 0;                            // index of the next pixel that must arrive (row*width + col)
+
+    logic [ROM_ADDR_W-1:0] ref_addr;
+    logic [ROM_WIDTH-1:0]  ref_red, ref_green, ref_blue;
+    logic [BYTE-1:0]       exp_red, exp_green, exp_blue;
+
+    rom u_ref_rom (
+        .clk        (clk),
+        .addr       (ref_addr),
+        .red_data   (ref_red),
+        .green_data (ref_green),
+        .blue_data  (ref_blue)
     );
 
-    always #5 clk = ~clk;                       // 100 MHz
+    //every ROM word holds 4 pixels, pixel 0 in the top byte
+    assign ref_addr  = ROM_ADDR_W'(exp_pix / PUSH_BYTES_NUM);
+    assign exp_red   = ref_red  [ROM_WIDTH-1 - BYTE*(exp_pix % PUSH_BYTES_NUM) -: BYTE];
+    assign exp_green = ref_green[ROM_WIDTH-1 - BYTE*(exp_pix % PUSH_BYTES_NUM) -: BYTE];
+    assign exp_blue  = ref_blue [ROM_WIDTH-1 - BYTE*(exp_pix % PUSH_BYTES_NUM) -: BYTE];
 
-    // stop the simulation if it hangs
-    initial begin
-        #50_000_000;
-        $display("tb_chip_top FAILED: timeout");
-        $finish;
-    end
+//PC receiver - samples uart_txd, builds 16-byte messages and checks each one. 
+    int n_errors = 0;
 
-//PC receiver: read every byte on uart_txd (8N1, LSB first)
-    initial begin
-        logic [7:0] r;
-        forever begin
-            @(negedge uart_txd);                // start bit
-            #(T_BIT/2);
-            for (int i = 0; i < 8; i++) begin   // sample every data bit in its middle
-                #(T_BIT);
-                r[i] = uart_txd;
-            end
-            #(T_BIT);                           // stop bit
-            rx_char[rx_n] = r;
-            rx_n++;
-        end
-    end
+    logic [BYTE-1:0]   rx_b;                    // byte that is being received
+    logic [BYTE-1:0]   msg [MSG_LEN];           // message that is being received
+    int                msg_idx = 0;
+    logic              ignore_rx = 0;           // 1 = do not check (around a SW reset the stream is cut)
 
-//PC transmitter
-    task automatic send_byte(input logic [7:0] b);
-        uart_rxd = 0;                           // start bit
-        #(T_BIT);
-        for (int i = 0; i < 8; i++) begin       // data bits, LSB first
-            uart_rxd = b[i];
-            #(T_BIT);
-        end
-        uart_rxd = 1;                           // stop bit
-        #(T_BIT);
-    endtask : send_byte
+    int                pixel_count    = 0;      // pixel messages received
+    int                response_count = 0;      // read responses received
+    logic [11:0]       rsp_addr;                // last read response
+    logic [DATA_W-1:0] rsp_data;
 
-    // text message (color / led select)
-    task automatic send_msg(input string msg);
-        for (int i = 0; i < msg.len(); i++)
-            send_byte(msg[i]);
-        #(2 * T_BIT);
-    endtask : send_msg
-
-        // one hex digit as an ASCII character: 0-9, A-F
-    function automatic logic [7:0] hex_char(input logic [3:0] v);
-        if (v < 4'd10) return 8'("0") + 8'(v);
-        else           return 8'("A") + 8'(v - 4'd10);
+    // ASCII hex character -> value (16 = not a hex character)
+    function automatic int hex_val (input logic [BYTE-1:0] c);
+        if (c >= "0" && c <= "9")      return c - "0";
+        else if (c >= "A" && c <= "F") return c - "A" + 10;
+        else                           return 16;
     endfunction
 
-    // write command {Wxxx,Vhhhhhh,Vhhhhhh}: address and data as ASCII hex characters
-    // each V field: "00" and then 4 hex digits (16 bits of data)
-    task automatic write_reg(input logic [23:0] a, input logic [31:0] d);
-        send_byte("{");      send_byte("W");
-        send_byte(hex_char(a[11:8])); send_byte(hex_char(a[7:4])); send_byte(hex_char(a[3:0]));
-        send_byte(",");      send_byte("V");      send_byte("0");      send_byte("0");
-        for (int i = 7; i >= 4; i--) send_byte(hex_char(d[i*4 +: 4]));
-        send_byte(",");      send_byte("V");      send_byte("0");      send_byte("0");
-        for (int i = 3; i >= 0; i--) send_byte(hex_char(d[i*4 +: 4]));
-        send_byte("}");
-        #(2 * T_BIT);
-    endtask : write_reg
-
-    // {R A2 A1 A0} -> wait for the 16-byte response, check its frame, return the data
-    task automatic read_reg(input logic [23:0] a, output logic [31:0] d);
-        int n0, k;
-        logic [7:0] exp_frame [RSP_LEN];
-        n0 = rx_n;
-        send_byte("{");      send_byte("R");
-        send_byte(hex_char(a[11:8])); send_byte(hex_char(a[7:4])); send_byte(hex_char(a[3:0]));
-        send_byte("}");
-        // response: 16 bytes x 10 bits, plus some slack
-        k = 0;
-        while (rx_n < n0 + RSP_LEN && k < 40 * RSP_LEN) begin
-            #(T_BIT);
-            k++;
+    function automatic void check_message ();
+        logic [3*BYTE-1:0] row, col, pixel;
+        if (msg[0] != "{" || msg[1] != "R" || msg[5] != "," || msg[10] != "," || msg[15] != "}") begin
+            $error("[%0t] message with a bad frame: %p", $time, msg);
+            n_errors++;
         end
-        if (rx_n < n0 + RSP_LEN) begin
-            $display("  FAIL  read 0x%06h: only %0d of %0d response bytes", a, rx_n - n0, RSP_LEN);
-            errors++;
-            d = 'x;
-            return;
-        end
-        d = {rx_char[n0+8], rx_char[n0+9], rx_char[n0+13], rx_char[n0+14]};
-        exp_frame = '{"{", "R", hex_char(a[11:8]), hex_char(a[7:4]), hex_char(a[3:0]), ",", "V", 8'h00, d[31:24], d[23:16],
-                      ",", "V", 8'h00, d[15:8], d[7:0], "}"};
-        for (int i = 0; i < RSP_LEN; i++)
-            if (rx_char[n0+i] !== exp_frame[i]) begin
-                $display("  FAIL  read 0x%06h: response byte %0d = 0x%02h, expected 0x%02h",
-                         a, i, rx_char[n0+i], exp_frame[i]);
-                errors++;
+        else if (msg[6] == "C" && msg[11] == "P") begin                 // pixel message
+            row   = {msg[2],  msg[3],  msg[4]};
+            col   = {msg[7],  msg[8],  msg[9]};
+            pixel = {msg[12], msg[13], msg[14]};
+            if (row != (exp_pix / IMG_WIDTH) || col != (exp_pix % IMG_WIDTH) ||
+                pixel !== {exp_red, exp_green, exp_blue}) begin
+                $error("[%0t] pixel %0d: got row %0d col %0d rgb %06h, expected row %0d col %0d rgb %06h",
+                       $time, pixel_count, row, col, pixel,
+                       exp_pix / IMG_WIDTH, exp_pix % IMG_WIDTH, {exp_red, exp_green, exp_blue});
+                n_errors++;
             end
-    endtask : read_reg
+            exp_pix++;
+            pixel_count++;
+        end
+        else if (msg[6] == "V" && msg[11] == "V" && msg[7] == 8'h00 && msg[12] == 8'h00 &&
+                 hex_val(msg[2]) < 16 && hex_val(msg[3]) < 16 && hex_val(msg[4]) < 16) begin   // read response
+            rsp_addr = {4'(hex_val(msg[2])), 4'(hex_val(msg[3])), 4'(hex_val(msg[4]))};
+            rsp_data = {msg[8], msg[9], msg[13], msg[14]};
+            response_count++;
+        end
+        else begin
+            $error("[%0t] unknown message: %p", $time, msg);
+            n_errors++;
+        end
+    endfunction
 
-//checkers
-    task automatic check(input string name, input logic ok);
+    always begin : pc_receiver
+        @(negedge uart_txd);                            // start bit
+        repeat (CPB/2) @(posedge clk);                  // middle of the start bit
+        if (uart_txd !== 0 && !ignore_rx) begin
+            $error("[%0t] UART start bit error", $time);
+            n_errors++;
+        end
+        for (int i = 0; i < BYTE; i++) begin
+            repeat (CPB) @(posedge clk);                // middle of data bit i
+            rx_b[i] = uart_txd;                         // LSB first
+        end
+        repeat (CPB) @(posedge clk);                    // middle of the stop bit
+        if (uart_txd !== 1 && !ignore_rx) begin
+            $error("[%0t] UART stop bit error", $time);
+            n_errors++;
+        end
+        if (!ignore_rx) begin
+            msg[msg_idx] = rx_b;
+            if (msg_idx == MSG_LEN-1) begin
+                msg_idx = 0;
+                check_message();
+            end
+            else begin
+                msg_idx++;
+            end
+        end
+    end
+
+    // uart_rts must never be unknown after reset
+    always @(posedge clk) begin : check_rts_known
+        if (cpu_resetn && (uart_rts === 1'bx || uart_txd === 1'bx)) begin
+            $error("[%0t] uart_rts / uart_txd is unknown", $time);
+            n_errors++;
+        end
+    end
+
+ //intial functions and tasks
+    int n_cmd = 0;                              // valid commands sent since the last reset (= RX_PKT_CNT)
+    int tx_base = 0;                            // messages received before the last reset
+    logic [DATA_W-1:0] rd_val;                  // value of the last read
+
+    task automatic reset ();
+        cpu_resetn = 0;
+        repeat (5) @(negedge clk);
+        cpu_resetn = 1;
+        repeat (10) @(negedge clk);
+    endtask
+
+    task automatic check (input string name, input logic ok);
         if (ok) $display("  pass  %s", name);
-        else begin $display("  FAIL  %s", name); errors++; end
-    endtask : check
-
-    task automatic check_reg(input logic [23:0] a, input logic [31:0] exp, input string name);
-        logic [31:0] d;
-        read_reg(a, d);
-        check($sformatf("%-26s read 0x%06h = 0x%08h (expected 0x%08h)", name, a, d, exp), d === exp);
-    endtask : check_reg
-
-    // count PWM high cycles per channel over n PWM periods
-    // (pwm_ctrl loads a new duty only at the end of a period, so skip one period first)
-    task automatic measure_pwm(input int n_periods);
-        repeat (SLOTS) @(posedge clk);
-        for (int c = 0; c < 3; c++) begin hi16[c] = 0; hi17[c] = 0; end
-        repeat (n_periods * SLOTS) begin
-            @(posedge clk) #1;
-            for (int c = 0; c < 3; c++) begin
-                hi16[c] += led16[c];
-                hi17[c] += led17[c];
-            end
+        else begin
+            $error("[%0t] FAIL  %s", $time, name);
+            n_errors++;
         end
-    endtask : measure_pwm
+    endtask
 
-    logic [31:0] d, d0, d1, cnt0, cnt1;
-    int lo, hi;
+    // value -> ASCII hex character
+    function automatic logic [BYTE-1:0] hex_char (input logic [3:0] v);
+        return (v <= 4'd9) ? 8'("0") + 8'(v) : 8'("A") + 8'(v) - 8'd10;
+    endfunction
+
+    // one UART byte to the chip. Like a PC with RTS/CTS flow control: waits while uart_rts is high
+    task automatic send_byte (input logic [BYTE-1:0] b);
+        while (uart_rts) @(negedge clk);
+        uart_rxd = 0;                                   // start bit
+        repeat (CPB) @(negedge clk);
+        for (int i = 0; i < BYTE; i++) begin
+            uart_rxd = b[i];                            // LSB first
+            repeat (CPB) @(negedge clk);
+        end
+        uart_rxd = 1;                                   // stop bit
+        repeat (CPB) @(negedge clk);
+    endtask
+
+    task automatic write_message (input logic [11:0] a, input logic [DATA_W-1:0] d);
+        send_byte("{");  send_byte("W");
+        send_byte(hex_char(a[11:8]));  send_byte(hex_char(a[7:4]));  send_byte(hex_char(a[3:0]));
+        send_byte(",");  send_byte("V");  send_byte(8'h00);  send_byte(d[31:24]);  send_byte(d[23:16]);
+        send_byte(",");  send_byte("V");  send_byte(8'h00);  send_byte(d[15:8]);   send_byte(d[7:0]);
+        send_byte("}");
+        n_cmd++;
+        repeat (10) @(negedge clk);
+    endtask
+
+    task automatic read_message (input logic [11:0] a);
+        send_byte("{");  send_byte("R");
+        send_byte(hex_char(a[11:8]));  send_byte(hex_char(a[7:4]));  send_byte(hex_char(a[3:0]));
+        send_byte("}");
+        n_cmd++;
+    endtask
+
+    // read a register and wait for its response (up to 60 message times)
+    task automatic read_reg (input logic [11:0] a);
+        int count0, waited;
+        count0 = response_count;
+        waited = 0;
+        read_message(a);
+        while (response_count == count0 && waited < 60*MSG_CLKS) begin
+            @(posedge clk);
+            waited++;
+        end
+        if (response_count == count0) begin
+            $error("[%0t] no response to the read of address 0x%03h", $time, a);
+            n_errors++;
+            rd_val = 'x;
+        end
+        else begin
+            if (rsp_addr !== a) begin
+                $error("[%0t] response address 0x%03h, expected 0x%03h", $time, rsp_addr, a);
+                n_errors++;
+            end
+            rd_val = rsp_data;
+        end
+    endtask
+
+    task automatic read_check (input logic [11:0] a, input logic [DATA_W-1:0] expected, input string name);
+        read_reg(a);
+        check($sformatf("%s: read 0x%08h, expected 0x%08h", name, rd_val, expected), rd_val === expected);
+    endtask
+
+    task automatic wait_pixels (input int n);           // until n pixel messages were received
+        while (pixel_count < n) @(posedge clk);
+    endtask
+
+    // wait some time and check that no pixel message arrives
+    task automatic check_stream_stopped (input string name);
+        int count0;
+        repeat (3*MSG_CLKS) @(posedge clk);             // let the message in flight finish
+        count0 = pixel_count;
+        repeat (5*MSG_CLKS) @(posedge clk);
+        check(name, pixel_count == count0);
+    endtask
+
+//initial
+    int count0;
+    logic level_ok;
 
     initial begin
-        $dumpfile("tb_chip_top.vcd");
-        $dumpvars(0, tb_chip_top);
+        reset();
+        $display("=== tb_chip_top: %0d clocks per UART bit, full image = %0d", CPB, FULL_IMAGE);
 
-        #200 cpu_resetn = 1;
-        #(20 * T_BIT);
+        $display("--- 1. registers after reset, through the whole UART path");
+        read_check(SYS_VERSION[11:0], 32'h0008_0001, "SYS_VERSION");
+        read_check(IMG_STATUS[11:0],  32'h0014_0100, "IMG_STATUS ready, 256x256");
+        read_check(IMG_TX_MON[11:0],  32'h0000_0000, "IMG_TX_MON");
+        read_check(IMG_CTRL[11:0],    32'h0000_0000, "IMG_CTRL");
+        read_check(FIFO_CFG[11:0],    32'h0000_0016, "FIFO_CFG af=6 ae=2");
+        read_check(FIFO_STATUS[11:0], 32'h0000_00A0, "FIFO_STATUS empty, almost_empty");
+        read_check(SYS_CTRL[11:0],    32'h0000_0002, "SYS_CTRL enable");
+        read_check(SYS_STATUS[11:0],  32'h0000_0000, "SYS_STATUS");
+        read_check(RX_PKT_CNT[11:0],    n_cmd,          "RX_PKT_CNT");
+        read_check(TX_PKT_CNT[11:0],    response_count, "TX_PKT_CNT");
+        read_check(CFG_MSG_CNT[11:0],   n_cmd,          "CFG_MSG_CNT");
+        read_check(COLOR_MSG_CNT[11:0], 32'h0000_0000,  "COLOR_MSG_CNT");
 
-        $display("--- 1. first contact: read the version");
-        check_reg(A_SYS_VERSION, 32'h0007_0001, "SYS_VERSION");
+        $display("--- 2. write and read back");
+        write_message(FIFO_CFG[11:0], 32'hFFFF_FFFF);
+        read_check(FIFO_CFG[11:0], 32'h0000_003F, "FIFO_CFG all ones, reserved = 0");
+        write_message(FIFO_CFG[11:0], 32'h0000_0016);
+        read_check(FIFO_CFG[11:0], 32'h0000_0016, "FIFO_CFG back to default");
 
-        $display("--- 2. reset values");
-        check_reg(A_SYS_CTRL,    32'h0000_0002, "SYS_CTRL (enable = 1)");
-        check_reg(A_LED_PATTERN, 32'h0000_0000, "LED_PATTERN (static)");
-        check_reg(A_PWM_CFG,     32'h0000_0400, "PWM_CFG (1024 slots)");
-        check_reg(A_RED_LUT,     32'h0000_03E8, "RED_LUT (1000 Hz)");
-        check_reg(A_SYS_STATUS,  32'h0000_0000, "SYS_STATUS (no errors)");
+        $display("--- 3. error flags");
+        read_check(12'h014, 32'h0000_0000, "unmapped address reads 0");
+        read_check(SYS_STATUS[11:0], 32'h0000_0001, "SYS_STATUS invalid_addr_err");
+        read_check(SYS_STATUS[11:0], 32'h0000_0000, "SYS_STATUS cleared by the read");
+        write_message(SYS_VERSION[11:0], 32'h1234_5678);
+        read_check(SYS_STATUS[11:0], 32'h0000_0002, "SYS_STATUS ro_wr_err");
+        read_check(SYS_VERSION[11:0], 32'h0008_0001, "SYS_VERSION unchanged");
+        check("no pixel message before start", pixel_count == 0);
 
-        $display("--- 3. write + read back (RW registers)");
-        write_reg(A_LED_PATTERN, 32'h0000_0002);  check_reg(A_LED_PATTERN, 32'h0000_0002, "LED_PATTERN");
-        write_reg(A_LED_PATTERN, 32'h0000_0000);  check_reg(A_LED_PATTERN, 32'h0000_0000, "LED_PATTERN");
-        write_reg(A_GREEN_LUT,   32'h0055_1234);  check_reg(A_GREEN_LUT,   32'h0055_1234, "GREEN_LUT");
-        write_reg(A_GREEN_LUT,   32'h0000_03E8);  // back to the default
+        $display("--- 4. start image");
+        write_message(IMG_CTRL[11:0], 32'h0000_0001);
+        wait_pixels(3);
+        read_check(IMG_STATUS[11:0], 32'h0004_0100, "IMG_STATUS ready = 0 during the image");
+        write_message(IMG_CTRL[11:0], 32'h0000_0001);           // start during an image: ignored
+        wait_pixels(pixel_count + 3);
 
-        $display("--- 4. color message -> LED16, LED17 off");
-        send_msg("{L016}");
-        send_msg("{R255,G000,B000}");
-        measure_pwm(4);
-        check($sformatf("LED16 R on  (%0d cycles)", hi16[R]), hi16[R] > SLOTS);   // > 25% duty
-        check($sformatf("LED16 G,B off (%0d,%0d)", hi16[G], hi16[B]), hi16[G] == 0 && hi16[B] == 0);
-        check($sformatf("LED17 off (%0d,%0d,%0d)", hi17[R], hi17[G], hi17[B]),
-              hi17[R] == 0 && hi17[G] == 0 && hi17[B] == 0);
-
-        $display("--- 5. led select -> LED17");
-        send_msg("{L017}");
-        measure_pwm(4);
-        check($sformatf("LED17 R on  (%0d cycles)", hi17[R]), hi17[R] > SLOTS);
-        check($sformatf("LED16 off (%0d,%0d,%0d)", hi16[R], hi16[G], hi16[B]),
-              hi16[R] == 0 && hi16[G] == 0 && hi16[B] == 0);
-        send_msg("{L016}");
-
-        $display("--- 6. SYS_CTRL.enable = 0 -> all LEDs off");
-        write_reg(A_SYS_CTRL, 32'h0000_0000);
-        measure_pwm(4);
-        check($sformatf("LED16 off (%0d,%0d,%0d)", hi16[R], hi16[G], hi16[B]),
-              hi16[R] == 0 && hi16[G] == 0 && hi16[B] == 0);
-        write_reg(A_SYS_CTRL, 32'h0000_0002);
-        measure_pwm(4);
-        check($sformatf("LED16 R back on (%0d cycles)", hi16[R]), hi16[R] > SLOTS);
-
-        $display("--- 7. breath: LED16 R follows the sine (5000 Hz = 20,000 clocks)");
-        write_reg(A_RED_LUT, 32'h0000_1388);       // out_freq = 5000 Hz
-        write_reg(A_LED_PATTERN, 32'h0000_0001);   // breath
-        lo = 1 << 30; hi = 0;
-        repeat (12) begin                           // ~1.2 sine periods, sample every 2nd PWM period
-            measure_pwm(1);
-            if (hi16[R] < lo) lo = hi16[R];
-            if (hi16[R] > hi) hi = hi16[R];
+        $display("--- 5. reads in the middle of the image");
+        read_reg(IMG_TX_MON[11:0]);
+        $display("        IMG_TX_MON = 0x%08h (row %0d, col %0d), pixels received: %0d",
+                 rd_val, rd_val[9:0], rd_val[19:10], pixel_count);
+        check("IMG_TX_MON row / col follow the stream, no flags",
+              rd_val[21:20] == 2'b00 &&
+              int'(rd_val[9:0])*IMG_WIDTH + int'(rd_val[19:10]) >= pixel_count - 1 &&
+              int'(rd_val[9:0])*IMG_WIDTH + int'(rd_val[19:10]) <= pixel_count + 1);
+        level_ok = 1;
+        repeat (8) begin
+            read_reg(IMG_TX_MON[11:0]);
+            read_reg(FIFO_STATUS[11:0]);
+            if (rd_val[9:8] != 2'b00 || rd_val[FIFO_LVL_W-1:0] > FIFO_DEPTH) begin
+                level_ok = 0;
+                $display("        FIFO_STATUS = 0x%08h (level %0d)", rd_val, rd_val[FIFO_LVL_W-1:0]);
+            end
+            wait_pixels(pixel_count + 3);
         end
-        check($sformatf("brightness changes (min %0d, max %0d per period)", lo, hi),
-              hi > 4 * lo + 50);
-        write_reg(A_LED_PATTERN, 32'h0000_0000);   // static again
-        write_reg(A_RED_LUT, 32'h0000_03E8);
+        check("FIFO_STATUS during the image: level <= FIFO_DEPTH, no overflow, no underflow", level_ok);
+        check("16 reads answered between the pixel messages", n_errors == 0);
 
-        $display("--- 8. counters");
-        read_reg(A_RX_PKT_CNT, cnt0);
-        read_reg(A_COLOR_CNT,  d0);
-        send_msg("{R010,G020,B030}");               // colour
-        send_msg("{L016}");                          // led
-        send_msg("{R010;G020,B030}");               // invalid - not counted
-        read_reg(A_RX_PKT_CNT, cnt1);
-        // a read returns the count from before its own packet, so between the two RX_PKT_CNT
-        // reads we count: RX read #1 + COLOR_CNT read + colour + led = 4 (the bad one is not counted)
-        check($sformatf("RX_PKT_CNT +4 (got +%0d)", cnt1 - cnt0), cnt1 - cnt0 == 4);
-        read_reg(A_COLOR_CNT, d1);
-        check($sformatf("COLOR_MSG_CNT +1 (got +%0d)", d1 - d0), d1 - d0 == 1);
-        read_reg(A_TX_PKT_CNT, d0);
-        read_reg(A_TX_PKT_CNT, d1);
-        check($sformatf("TX_PKT_CNT +1 per response (got +%0d)", d1 - d0), d1 - d0 == 1);
+        $display("--- 6. CTS back pressure from the PC");
+        wait_pixels(pixel_count + 2);
+        uart_cts = 1;
+        check_stream_stopped("no pixel message while CTS is high");
+        count0 = response_count;
+        read_message(FIFO_STATUS[11:0]);                        // a read while the PC cannot receive
+        repeat (3*MSG_CLKS) @(posedge clk);
+        check("read during CTS: no response yet, RTS is high", response_count == count0 && uart_rts === 1'b1);
+        uart_cts = 0;
+        while (response_count == count0) @(posedge clk);
+        check("response arrives after CTS drops", rsp_addr === FIFO_STATUS[11:0]);
+        wait_pixels(pixel_count + 4);
 
-        $display("--- 9. error flags (SYS_STATUS, read-to-clear)");
-        read_reg(A_UNMAPPED, d);
-        check($sformatf("unmapped address reads 0 (0x%08h)", d), d === 32'h0);
-        check_reg(A_SYS_STATUS, 32'h0000_0001, "SYS_STATUS invalid_addr");
-        check_reg(A_SYS_STATUS, 32'h0000_0000, "SYS_STATUS cleared");
-        write_reg(A_RX_PKT_CNT, 32'h1234_5678);     // CNT_RGF is read-only
-        check_reg(A_SYS_STATUS, 32'h0000_0002, "SYS_STATUS ro_wr");
-        write_reg(A_SYS_VERSION, 32'h0);
-        check_reg(A_SYS_VERSION, 32'h0007_0001, "SYS_VERSION not written");
+        $display("--- 7. SYS_CTRL.enable = 0 pauses the image, = 1 resumes");
+        write_message(SYS_CTRL[11:0], 32'h0000_0000);
+        check_stream_stopped("no pixel message while enable = 0");
+        read_check(SYS_CTRL[11:0], 32'h0000_0000, "registers are still served");
+        write_message(SYS_CTRL[11:0], 32'h0000_0002);
+        wait_pixels(pixel_count + 6);
+        check("stream resumed after enable = 1", n_errors == 0);
 
-        $display("--- 10. SW reset: config back to reset values, SYS_CTRL kept");
-        write_reg(A_LED_PATTERN, 32'h0000_0002);
-        write_reg(A_SYS_CTRL, 32'h0000_0003);       // sw_rst + keep enable
-        #(20 * T_BIT);
-        check_reg(A_LED_PATTERN, 32'h0000_0000, "LED_PATTERN after sw_rst");
-        check_reg(A_SYS_CTRL,    32'h0000_0002, "SYS_CTRL after sw_rst");
+        wait_pixels(N_SHORT);
+        check($sformatf("%0d pixels received in order, same as the ROM", pixel_count), n_errors == 0);
 
-        $display("\n=== %s (%0d errors) ===", errors ? "TEST FAILED" : "TEST PASSED", errors);
+        $display("--- 8. SW reset in the middle of the image");
+        ignore_rx = 1;                                          // the message in flight is cut by the reset
+        write_message(SYS_CTRL[11:0], 32'h0000_0003);           // sw_rst = 1, enable stays 1
+        repeat (3*MSG_CLKS) @(posedge clk);
+        msg_idx = 0;
+        ignore_rx = 0;
+        n_cmd = 0;                                              // the counters were reset too
+        tx_base = pixel_count + response_count;
+        count0 = pixel_count;
+        repeat (5*MSG_CLKS) @(posedge clk);
+        check("stream stopped after sw_rst", pixel_count == count0);
+        read_check(IMG_STATUS[11:0], 32'h0014_0100, "IMG_STATUS ready again");
+        read_check(SYS_CTRL[11:0],   32'h0000_0002, "SYS_CTRL: sw_rst cleared itself, enable kept");
+        read_check(RX_PKT_CNT[11:0], n_cmd,         "RX_PKT_CNT restarted");
+        read_check(TX_PKT_CNT[11:0], pixel_count + response_count - tx_base, "TX_PKT_CNT restarted");
+
+        exp_pix = 0;                                            // a new image starts from pixel (0,0)
+        count0 = pixel_count;
+        write_message(IMG_CTRL[11:0], 32'h0000_0001);
+
+        if (!FULL_IMAGE) begin
+            wait_pixels(count0 + 40);
+            check("new image after sw_rst starts from pixel (0,0)", n_errors == 0);
+        end
+        else begin
+            $display("--- 9. full image");
+            while (pixel_count < count0 + N_PIXELS) begin
+                wait_pixels(((pixel_count + 8192) < (count0 + N_PIXELS)) ? pixel_count + 8192 : count0 + N_PIXELS);
+                $display("        [%0t] %0d pixels received", $time, pixel_count - count0);
+            end
+            repeat (3*MSG_CLKS) @(posedge clk);
+            check($sformatf("full image: %0d pixels, all in order, same as the ROM", pixel_count - count0),
+                  pixel_count == count0 + N_PIXELS && n_errors == 0);
+            read_check(IMG_STATUS[11:0], 32'h0014_0100, "IMG_STATUS ready after the image");
+            write_message(IMG_CTRL[11:0], 32'h0000_0001);       // blocked: complete is still set
+            repeat (5*MSG_CLKS) @(posedge clk);
+            check("start is blocked while complete is set", pixel_count == count0 + N_PIXELS);
+            read_check(IMG_TX_MON[11:0], 32'h0013_FCFF, "IMG_TX_MON complete, row 255, col 255");
+            read_check(IMG_TX_MON[11:0], 32'h0003_FCFF, "IMG_TX_MON complete cleared by the read");
+            read_check(TX_PKT_CNT[11:0], pixel_count + response_count - tx_base, "TX_PKT_CNT = pixels + responses");
+            exp_pix = 0;
+            write_message(IMG_CTRL[11:0], 32'h0000_0001);       // accepted now
+            wait_pixels(count0 + N_PIXELS + 20);
+            check("second image starts from pixel (0,0)", n_errors == 0);
+        end
+
+        // summary
+        $display("pixel messages: %0d, read responses: %0d, errors: %0d", pixel_count, response_count, n_errors);
+        if (n_errors == 0)
+            $display("\n=== tb_chip_top PASSED ===");
+        else
+            $display("\n=== tb_chip_top FAILED: %0d errors ===", n_errors);
         $finish;
     end
-endmodule
+
+endmodule        
