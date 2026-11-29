@@ -21,7 +21,7 @@ set xpr        [file join $script_dir $proj_name.xpr]
 # old Lab 7 testbenches that do not compile with the Lab 8 code are added but DISABLED
 # (shown in the project, not compiled) - otherwise one of them would stop every simulation.
 # when a TB is rewritten for Lab 8, remove its name from this list and run the script again.
-set disabled_tbs {tb_chip_top.sv tb_parser.sv tb_rgf.sv tb_rom.sv}
+set disabled_tbs {tb_parser.sv tb_rom.sv}
 
 # --- open or create the project ---
 if {[llength [get_projects -quiet]] && [get_property NAME [current_project]] ne $proj_name} {
