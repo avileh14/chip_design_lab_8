@@ -39,7 +39,7 @@ always_ff @(posedge clk or negedge rst_n) begin : FIFO_write_from_buffer
 
         //writing R0,G0,B0 directrly to the FIFO
         if (seq_bus.wr_en) begin
-            mem[wr_pointer] <= {seq_bus.red_push_px  [PUSH_WIDTH-1 -: BYTE], 
+            mem[wr_pointer[FIFO_ADDR-1:0]] <= {seq_bus.red_push_px  [PUSH_WIDTH-1 -: BYTE], 
                                 seq_bus.green_push_px[PUSH_WIDTH-1 -: BYTE], 
                                 seq_bus.blue_push_px [PUSH_WIDTH-1 -: BYTE]};
             wr_pointer <= wr_pointer + 1;
@@ -48,7 +48,7 @@ always_ff @(posedge clk or negedge rst_n) begin : FIFO_write_from_buffer
 
         // writing the next RGB from the buffer
         else if(inner_wr_en) begin
-            mem[wr_pointer] <= buffer_reg_q[buffer_line];
+            mem[wr_pointer[FIFO_ADDR-1:0]] <= buffer_reg_q[buffer_line];
             wr_pointer <= wr_pointer + 1;
             if (buffer_line == PUSH_BYTES_NUM - 2) begin
                 buffer_line <= '0;
@@ -66,7 +66,7 @@ end
 
 always_comb begin : FIFO_read_comb
     // instant read from memory
-    seq_bus.pop_px = mem[rd_pointer_q];
+    seq_bus.pop_px = mem[rd_pointer_q[FIFO_ADDR-1:0]];
     //allows reading only if not empty, otherwise points the same address                
     if (seq_bus.rd_en && !seq_bus.empty) rd_pointer = rd_pointer_q + 1;
     else rd_pointer = rd_pointer_q;
@@ -80,7 +80,7 @@ always_comb begin : flow_ctrl
     
     // the next outputs sent both for seq_bus and params_bus 
     seq_bus.empty = (rd_pointer_q == wr_pointer);        
-    seq_bus.full = (rd_pointer[FIFO_ADDR-1:0] == wr_pointer[FIFO_ADDR-1:0]) && (rd_pointer[FIFO_ADDR] != wr_pointer[FIFO_ADDR]);
+    seq_bus.full = (rd_pointer_q[FIFO_ADDR-1:0] == wr_pointer[FIFO_ADDR-1:0]) && (rd_pointer_q[FIFO_ADDR] != wr_pointer[FIFO_ADDR]);
     seq_bus.almost_empty = (wr_pointer - rd_pointer_q <= params_bus.almost_empty_threshold);
     seq_bus.almost_full = (wr_pointer - rd_pointer_q >= params_bus.almost_full_threshold);
     seq_bus.overflow = seq_bus.wr_en && seq_bus.full;
