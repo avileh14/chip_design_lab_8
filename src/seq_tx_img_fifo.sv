@@ -76,7 +76,7 @@ end
 always_comb begin : flow_ctrl
     
     // indicators generated instantly
-    params_bus.level = (wr_pointer - rd_pointer_q);
+    params_bus.level = (FIFO_ADDR+1)'(wr_pointer - rd_pointer_q);
     
     // the next outputs sent both for seq_bus and params_bus 
     seq_bus.empty = (rd_pointer_q == wr_pointer);        
