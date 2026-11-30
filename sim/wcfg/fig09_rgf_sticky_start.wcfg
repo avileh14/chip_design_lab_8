@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wave_config>
+   <wave_state>
+   </wave_state>
+   <db_ref_list>
+      <db_ref path="tb_rgf_behav.wdb" id="1">
+         <top_modules>
+            <top_module name="glbl" />
+            <top_module name="pkg_rgf" />
+            <top_module name="pkg_sys" />
+            <top_module name="tb_rgf" />
+         </top_modules>
+      </db_ref>
+   </db_ref_list>
+   <zoom_setting>
+      <ZoomStartTime time="1,895,000 ps"></ZoomStartTime>
+      <ZoomEndTime time="2,069,000 ps"></ZoomEndTime>
+      <Cursor1Time time="1,895,000 ps"></Cursor1Time>
+   </zoom_setting>
+   <column_width_setting>
+      <NameColumnWidth column_width="134"></NameColumnWidth>
+      <ValueColumnWidth column_width="109"></ValueColumnWidth>
+   </column_width_setting>
+   <WVObjectSize size="23" />
+   <wave_markers>
+      <marker label="M1_complete" time="1920000" />
+      <marker label="M2_rd_clear" time="1935000" />
+      <marker label="M3_complete" time="2100000" />
+      <marker label="M4_blocked" time="2115000" />
+      <marker label="M5_rd_clear" time="2135000" />
+      <marker label="M6_start" time="2155000" />
+   </wave_markers>
+   <wvobject fp_name="divider2464" type="divider">
+      <obj_property name="label">clock and reset</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/clk">
+      <obj_property name="ElementShortName">clk</obj_property>
+      <obj_property name="ObjectShortName">clk</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/rst_n">
+      <obj_property name="ElementShortName">rst_n</obj_property>
+      <obj_property name="ObjectShortName">rst_n</obj_property>
+   </wvobject>
+   <wvobject fp_name="divider2467" type="divider">
+      <obj_property name="label">register bus</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/wen">
+      <obj_property name="ElementShortName">wen</obj_property>
+      <obj_property name="ObjectShortName">wen</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/ren">
+      <obj_property name="ElementShortName">ren</obj_property>
+      <obj_property name="ObjectShortName">ren</obj_property>
+   </wvobject>
+   <wvobject type="array" fp_name="/tb_rgf/addr">
+      <obj_property name="ElementShortName">addr[23:0]</obj_property>
+      <obj_property name="ObjectShortName">addr[23:0]</obj_property>
+      <obj_property name="Radix">HEXRADIX</obj_property>
+   </wvobject>
+   <wvobject type="array" fp_name="/tb_rgf/wdata">
+      <obj_property name="ElementShortName">wdata[31:0]</obj_property>
+      <obj_property name="ObjectShortName">wdata[31:0]</obj_property>
+      <obj_property name="Radix">HEXRADIX</obj_property>
+   </wvobject>
+   <wvobject type="array" fp_name="/tb_rgf/rdata">
+      <obj_property name="ElementShortName">rdata[31:0]</obj_property>
+      <obj_property name="ObjectShortName">rdata[31:0]</obj_property>
+      <obj_property name="Radix">HEXRADIX</obj_property>
+   </wvobject>
+   <wvobject fp_name="divider2473" type="divider">
+      <obj_property name="label">address decoder</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject type="array" fp_name="/tb_rgf/u_addr_xbar/slave_sel">
+      <obj_property name="ElementShortName">slave_sel[3:0]</obj_property>
+      <obj_property name="ObjectShortName">slave_sel[3:0]</obj_property>
+      <obj_property name="Radix">BINARYRADIX</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/invalid_addr_evt">
+      <obj_property name="ElementShortName">invalid_addr_evt</obj_property>
+      <obj_property name="ObjectShortName">invalid_addr_evt</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/ro_wr_evt">
+      <obj_property name="ElementShortName">ro_wr_evt</obj_property>
+      <obj_property name="ObjectShortName">ro_wr_evt</obj_property>
+   </wvobject>
+   <wvobject type="array" fp_name="/tb_rgf/u_sys_rgf/sys_status_reg">
+      <obj_property name="ElementShortName">sys_status_reg</obj_property>
+      <obj_property name="ObjectShortName">sys_status_reg</obj_property>
+      <obj_property name="Radix">HEXRADIX</obj_property>
+   </wvobject>
+   <wvobject fp_name="divider2478" type="divider">
+      <obj_property name="label">image register file</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/img_idle">
+      <obj_property name="ElementShortName">img_idle</obj_property>
+      <obj_property name="ObjectShortName">img_idle</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/img_complete">
+      <obj_property name="ElementShortName">img_complete</obj_property>
+      <obj_property name="ObjectShortName">img_complete</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/u_img_rgf/complete_q">
+      <obj_property name="ElementShortName">complete_q</obj_property>
+      <obj_property name="ObjectShortName">complete_q</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/u_img_rgf/start_ok">
+      <obj_property name="ElementShortName">start_ok</obj_property>
+      <obj_property name="ObjectShortName">start_ok</obj_property>
+   </wvobject>
+   <wvobject type="logic" fp_name="/tb_rgf/start_img">
+      <obj_property name="ElementShortName">start_img</obj_property>
+      <obj_property name="ObjectShortName">start_img</obj_property>
+   </wvobject>
+   <wvobject fp_name="divider2484" type="divider">
+      <obj_property name="label">test bench</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject type="array" fp_name="/tb_rgf/n_checked">
+      <obj_property name="ElementShortName">n_checked[31:0]</obj_property>
+      <obj_property name="ObjectShortName">n_checked[31:0]</obj_property>
+      <obj_property name="Radix">UNSIGNEDDECRADIX</obj_property>
+   </wvobject>
+   <wvobject type="array" fp_name="/tb_rgf/n_errors">
+      <obj_property name="ElementShortName">n_errors[31:0]</obj_property>
+      <obj_property name="ObjectShortName">n_errors[31:0]</obj_property>
+      <obj_property name="Radix">UNSIGNEDDECRADIX</obj_property>
+   </wvobject>
+</wave_config>

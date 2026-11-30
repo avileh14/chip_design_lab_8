@@ -1,0 +1,15 @@
+Time resolution is 1 ps
+Test 1: reset
+Test 2: write while full
+Test 3: read while empty
+Test 4: burst stopped by full
+Test 5: almost_full
+Test 6: almost_empty
+Test 7: normal traffic, random data
+Test 8: write and read in the same clock
+Test 9: pointer wrap
+Test 10: wr_en while full with a pixel waiting in the buffer
+  NOTE  known behavior: the waiting pixel 071727 was replaced by 112233 of the dropped word
+
+=== TEST PASSED (0 errors) ===
+$finish called at time : 11590 ns : File "/home/user/chip_design_lab_8/tb/tb_fifo.sv" Line 418

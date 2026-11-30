@@ -1,0 +1,53 @@
+Time resolution is 1 ps
+=== tb_chip_top: 16 clocks per UART bit, full image = 0
+--- 1. registers after reset, through the whole UART path
+  pass  SYS_VERSION: read 0x00080001, expected 0x00080001
+  pass  IMG_STATUS ready, 256x256: read 0x00140100, expected 0x00140100
+  pass  IMG_TX_MON: read 0x00000000, expected 0x00000000
+  pass  IMG_CTRL: read 0x00000000, expected 0x00000000
+  pass  FIFO_CFG af=6 ae=2: read 0x00000016, expected 0x00000016
+  pass  FIFO_STATUS empty, almost_empty: read 0x000000a0, expected 0x000000a0
+  pass  SYS_CTRL enable: read 0x00000002, expected 0x00000002
+  pass  SYS_STATUS: read 0x00000000, expected 0x00000000
+  pass  RX_PKT_CNT: read 0x00000008, expected 0x00000008
+  pass  TX_PKT_CNT: read 0x00000009, expected 0x00000009
+  pass  CFG_MSG_CNT: read 0x0000000a, expected 0x0000000a
+  pass  COLOR_MSG_CNT: read 0x00000000, expected 0x00000000
+--- 2. write and read back
+  pass  FIFO_CFG all ones, reserved = 0: read 0x0000003f, expected 0x0000003f
+  pass  FIFO_CFG back to default: read 0x00000016, expected 0x00000016
+--- 3. error flags
+  pass  unmapped address reads 0: read 0x00000000, expected 0x00000000
+  pass  SYS_STATUS invalid_addr_err: read 0x00000001, expected 0x00000001
+  pass  SYS_STATUS cleared by the read: read 0x00000000, expected 0x00000000
+  pass  SYS_STATUS ro_wr_err: read 0x00000002, expected 0x00000002
+  pass  SYS_VERSION unchanged: read 0x00080001, expected 0x00080001
+  pass  no pixel message before start
+--- 4. start image
+  pass  IMG_STATUS ready = 0 during the image: read 0x00040100, expected 0x00040100
+  pass  start during an image is ignored, the stream continues in order
+--- 5. reads in the middle of the image
+        IMG_TX_MON = 0x00001c00 (row 0, col 7), pixels received: 8
+  pass  IMG_TX_MON row / col follow the stream, no flags
+  pass  FIFO_STATUS during the image: level <= FIFO_DEPTH, no overflow, no underflow
+  pass  16 reads answered between the pixel messages
+--- 6. CTS back pressure from the PC
+  pass  no pixel message while CTS is high
+  pass  read during CTS: no response yet, RTS is high
+  pass  response arrives after CTS drops
+--- 7. SYS_CTRL.enable = 0 pauses the image, = 1 resumes
+  pass  no pixel message while enable = 0
+  pass  registers are still served: read 0x00000000, expected 0x00000000
+  pass  stream resumed after enable = 1
+  pass  16000 pixels received in order, same as the ROM
+--- 8. SW reset in the middle of the image
+  pass  stream stopped after sw_rst
+  pass  IMG_STATUS ready again: read 0x00140100, expected 0x00140100
+  pass  SYS_CTRL: sw_rst cleared itself, enable kept: read 0x00000002, expected 0x00000002
+  pass  RX_PKT_CNT restarted: read 0x00000002, expected 0x00000002
+  pass  TX_PKT_CNT restarted: read 0x00000003, expected 0x00000003
+  pass  new image after sw_rst starts from pixel (0,0)
+pixel messages: 16040, read responses: 43, errors: 0
+
+=== tb_chip_top PASSED ===
+$finish called at time : 421037615 ns : File "/home/user/chip_design_lab_8/tb/tb_chip_top.sv" Line 448

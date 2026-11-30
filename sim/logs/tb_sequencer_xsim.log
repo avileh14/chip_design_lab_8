@@ -1,0 +1,41 @@
+Time resolution is 1 ps
+[30000] PC read 0 sent (addr 0x000), pixel_count = 0
+[80000] PC read 1 sent (addr 0x004), pixel_count = 0
+[130000] PC read 2 sent (addr 0x008), pixel_count = 0
+[180000] PC read 3 sent (addr 0x00c), pixel_count = 0
+[230000] PC read 4 sent (addr 0x010), pixel_count = 0
+[280000] PC read 5 sent (addr 0x018), pixel_count = 0
+[330000] PC read 6 sent (addr 0x01c), pixel_count = 0
+[380000] PC read 7 sent (addr 0x020), pixel_count = 0
+[430000] PC read 8 sent (addr 0x024), pixel_count = 0
+[480000] PC read 9 sent (addr 0x028), pixel_count = 0
+[530000] PC read 10 sent (addr 0x02c), pixel_count = 0
+[580000] PC read 11 sent (addr 0x030), pixel_count = 0
+Reading message sent at [630000]
+Finished photo output after [262147000] cycles
+amount of empty FIFO instances: [2]
+longest empty FIFO instance: [4]
+amount of full FIFO instances: [8191]
+longest full FIFO instance: [3]
+Message mid ROM read test starts at [2622150000]
+[2622650000] PC read 0 sent (addr 0x004), pixel_count = 11
+[2622720000] PC read 1 sent (addr 0x010), pixel_count = 12
+[2622800000] PC read 2 sent (addr 0x000), pixel_count = 13
+[2622825000] response to PC read 0 is out, pixel_count = 14, 67 cycles after the first request
+[2622825000] response to PC read 1 is out, pixel_count = 14, 67 cycles after the first request
+[2622855000] response to PC read 2 is out, pixel_count = 14, 70 cycles after the first request
+[2624860000] PC read 3 sent (addr 0x00c), pixel_count = 64
+[2624895000] response to PC read 3 is out, pixel_count = 64, 274 cycles after the first request
+Finished photo output after [262163000] cycles
+amount of empty FIFO instances: [2]
+longest empty FIFO instance: [4]
+amount of full FIFO instances: [8192]
+longest full FIFO instance: [4]
+[5243830000] flow control test: started, tx_delay = 50
+[5255035000] flow control test: pauses = 3, resumes = 3
+Finished photo output after [263225000] cycles
+amount of empty FIFO instances: [2]
+longest empty FIFO instance: [4]
+amount of full FIFO instances: [8196]
+longest full FIFO instance: [52]
+$finish called at time : 7876085 ns : File "/home/user/chip_design_lab_8/tb/tb_sequencer.sv" Line 587

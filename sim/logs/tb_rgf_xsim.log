@@ -1,0 +1,30 @@
+Time resolution is 1 ps
+--- 1. reset values
+  pass  reset values of all the registers (12 accesses checked)
+--- 2. RW registers: write, read back, reserved bits read 0
+  pass  write and read back, reserved bits read 0 (10 accesses checked)
+--- 3. write to read-only registers: each one sets ro_wr_err
+  pass  writes to read-only registers are blocked and set ro_wr_err (31 accesses checked)
+--- 4. illegal addresses: each one reads 0 and sets invalid_addr_err
+  pass  illegal addresses read 0 and set invalid_addr_err (32 accesses checked)
+--- 5. IMG_CTRL.start and SYS_CTRL.sw_rst are self-clearing pulses
+  pass  start and sw_rst are one-cycle pulses and read 0 (11 accesses checked)
+--- 6. sticky flags (R0C): set by a hardware pulse, cleared by a read
+  pass  sticky flags are set by a pulse and cleared by a read (7 accesses checked)
+--- 7. start is blocked while complete / error is set
+  pass  start blocked while complete is set, accepted after the read (3 accesses checked)
+--- 8. a new event in the same cycle as the clearing read wins
+  pass  an event in the cycle of the clearing read is kept (8 accesses checked)
+--- 9. counters
+  pass  counters count every pulse (4 accesses checked)
+--- 10. status registers follow the hardware inputs
+  pass  status registers follow the hardware inputs (6 accesses checked)
+--- 11. random: 3000 cycles of random accesses and random hardware events
+  pass  random accesses and random hardware events (2087 accesses checked)
+accesses checked: 2211 (reads 1424, writes 787), errors: 0
+illegal address: 314, write to read-only: 483, back-to-back: 1472
+sticky flag cleared by a read: 219, new event in the clearing cycle: 13
+start accepted: 14, start blocked: 18, sw_rst: 21
+
+=== tb_rgf PASSED: 2211 accesses checked, 0 errors ===
+$finish called at time : 32670 ns : File "/home/user/chip_design_lab_8/tb/tb_rgf.sv" Line 560

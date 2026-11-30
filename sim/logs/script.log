@@ -1,0 +1,108 @@
+17:41:09  running tb_fifo ...
+17:41:09  tb_fifo finished at 11590 ns
+17:41:10  fig01_fifo_push_pop: saved, zoom fields patched = 2, window 545 ns - 695 ns
+17:41:10  fig02_fifo_full_empty: saved, zoom fields patched = 2, window 155 ns - 560 ns
+17:41:11  fig03_fifo_thresholds: saved, zoom fields patched = 2, window 1265 ns - 1995 ns
+17:41:11  log copied to sim/logs/tb_fifo_xsim.log
+17:41:11  tb_fifo done
+17:42:33  running tb_fifo ...
+17:42:34  tb_fifo finished at 11590 ns
+17:42:35  fig01_fifo_push_pop: saved, zoom was 11,589,994 ps .. 11,590,002 ps, now 545.000 ns .. 695.000 ns
+17:42:35  fig02_fifo_full_empty: saved, zoom was 11,589,994 ps .. 11,590,002 ps, now 155.000 ns .. 560.000 ns
+17:42:35  fig03_fifo_thresholds: saved, zoom was 11,589,994 ps .. 11,590,002 ps, now 1265.000 ns .. 1995.000 ns
+17:42:35  log copied to sim/logs/tb_fifo_xsim.log
+17:42:35  tb_fifo done
+17:43:46  running tb_fifo ...
+17:43:47  tb_fifo finished at 11590 ns
+17:43:48  fig01_fifo_push_pop: saved, zoom was 11,589,994 ps .. 11,590,002 ps, now 545,000 ps .. 695,000 ps
+17:43:50  fig02_fifo_full_empty: saved, zoom was 11,589,994 ps .. 11,590,002 ps, now 155,000 ps .. 560,000 ps
+17:43:52  fig03_fifo_thresholds: saved, zoom was 11,589,994 ps .. 11,590,002 ps, now 1,265,000 ps .. 1,995,000 ps
+17:43:52  log copied to sim/logs/tb_fifo_xsim.log
+17:43:52  tb_fifo done
+19:14:46  running tb_sequencer ...
+19:14:58  tb_sequencer finished at 15000005 ns
+19:14:59  fig04_seq_image_start: saved, zoom was 15,000,004,994 ps .. 15,000,005,002 ps, now 590,000 ps .. 1,250,000 ps
+19:15:01  fig05_seq_read_mid_image: saved, zoom was 15,000,004,994 ps .. 15,000,005,002 ps, now 2,622,580,000 ps .. 2,622,900,000 ps
+19:15:02  fig06_seq_image_end: saved, zoom was 15,000,004,994 ps .. 15,000,005,002 ps, now 2,621,950,000 ps .. 2,622,270,000 ps
+19:15:02  log copied to sim/logs/tb_sequencer_xsim.log
+19:15:02  tb_sequencer done
+19:16:24  running tb_sequencer ...
+19:16:34  tb_sequencer finished at 15000005 ns
+19:16:35  fig04_seq_image_start: saved, zoom was 15,000,004,994 ps .. 15,000,005,002 ps, now 590,000 ps .. 1,250,000 ps
+19:16:37  fig05_seq_read_mid_image: saved, zoom was 15,000,004,994 ps .. 15,000,005,002 ps, now 2,622,580,000 ps .. 2,622,900,000 ps
+19:16:38  fig06_seq_image_end: saved, zoom was 15,000,004,994 ps .. 15,000,005,002 ps, now 2,621,950,000 ps .. 2,622,270,000 ps
+19:16:38  log copied to sim/logs/tb_sequencer_xsim.log
+19:16:38  tb_sequencer done
+19:16:38  end of run: response_count = 3
+19:16:38  end of run: pixel_count = 65536
+19:16:38  end of run: list_count = 3
+19:16:38  end of run: list_size = 4
+19:16:38  end of run: sim_cycles = 1500000
+19:16:38  end of run: pause_events = 8191
+19:16:38  end of run: resume_events = 8191
+19:18:07  running tb_rgf ...
+19:18:09  tb_rgf finished at 32670 ns
+19:18:09  fig07_rgf_reset_values: saved, zoom was 32,669,994 ps .. 32,670,002 ps, now 0 ps .. 262,000 ps
+19:18:10  fig08_rgf_illegal_access: saved, zoom was 32,669,994 ps .. 32,670,002 ps, now 1,070,000 ps .. 1,482,000 ps
+19:18:12  fig09_rgf_sticky_start: saved, zoom was 32,669,994 ps .. 32,670,002 ps, now 1,895,000 ps .. 2,185,000 ps
+19:18:12  log copied to sim/logs/tb_rgf_xsim.log
+19:18:12  tb_rgf done
+19:19:21  running tb_chip_top ...
+19:21:23  tb_chip_top finished at 421037615 ns
+19:21:24  fig10_top_read_command: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 0 ps .. 37,500,000 ps
+19:21:27  fig11_top_write_read_back: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 428,000,000 ps .. 492,500,000 ps
+19:21:30  fig12_top_image_start: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 756,000,000 ps .. 836,000,000 ps
+19:21:33  fig13_top_cts: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 2,520,000,000 ps .. 2,915,000,000 ps
+19:21:35  fig14_top_whole_run: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 0 ps .. 420,500,000,000 ps
+19:21:35  log copied to sim/logs/tb_chip_top_xsim.log
+19:21:35  tb_chip_top done
+19:32:41  running tb_sequencer ...
+19:32:53  tb_sequencer finished at 7876085 ns
+19:32:53  fig04_seq_image_start: saved, zoom was 7,876,084,994 ps .. 7,876,085,002 ps, now 590,000 ps .. 1,250,000 ps
+19:32:56  fig05_seq_read_mid_image: saved, zoom was 7,876,084,994 ps .. 7,876,085,002 ps, now 2,622,580,000 ps .. 2,622,900,000 ps
+19:32:59  fig06_seq_image_end: saved, zoom was 7,876,084,994 ps .. 7,876,085,002 ps, now 2,621,950,000 ps .. 2,622,270,000 ps
+19:32:59  log copied to sim/logs/tb_sequencer_xsim.log
+19:32:59  tb_sequencer done
+19:32:59  end of run: response_count = 0
+19:32:59  end of run: pixel_count = 65536
+19:32:59  end of run: list_count = 0
+19:32:59  end of run: list_size = 4
+19:32:59  end of run: sim_cycles = 787609
+19:32:59  end of run: pause_events = 8192
+19:32:59  end of run: resume_events = 8192
+19:36:26  running tb_sequencer ...
+19:36:37  tb_sequencer finished at 7876085 ns
+19:36:37  fig04_seq_image_start: saved, zoom was 7,876,084,994 ps .. 7,876,085,002 ps, now 590,000 ps .. 1,250,000 ps
+19:36:40  fig05_seq_read_mid_image: saved, zoom was 7,876,084,994 ps .. 7,876,085,002 ps, now 2,622,600,000 ps .. 2,622,880,000 ps
+19:36:42  fig06_seq_image_end: saved, zoom was 7,876,084,994 ps .. 7,876,085,002 ps, now 2,621,950,000 ps .. 2,622,270,000 ps
+19:36:45  fig06b_seq_flow_control: saved, zoom was 7,876,084,994 ps .. 7,876,085,002 ps, now 5,243,700,000 ps .. 5,251,300,000 ps
+19:36:45  log copied to sim/logs/tb_sequencer_xsim.log
+19:36:45  tb_sequencer done
+19:36:45  end of run: response_count = 0
+19:36:45  end of run: pixel_count = 65536
+19:36:45  end of run: pause_events = 8192
+19:36:45  end of run: resume_events = 8192
+19:36:45  end of run: sim_cycles = 787609
+19:39:38  running tb_fifo ...
+19:39:39  tb_fifo finished at 11590 ns
+19:39:40  fig01_fifo_push_pop: saved, zoom was 11,589,994 ps .. 11,590,002 ps, now 545,000 ps .. 635,000 ps
+19:39:43  fig02_fifo_full_empty: saved, zoom was 11,589,994 ps .. 11,590,002 ps, now 155,000 ps .. 398,000 ps
+19:39:45  fig03_fifo_thresholds: saved, zoom was 11,589,994 ps .. 11,590,002 ps, now 1,265,000 ps .. 1,703,000 ps
+19:39:45  log copied to sim/logs/tb_fifo_xsim.log
+19:39:45  tb_fifo done
+19:42:14  running tb_rgf ...
+19:42:15  tb_rgf finished at 32670 ns
+19:42:16  fig07_rgf_reset_values: saved, zoom was 32,669,994 ps .. 32,670,002 ps, now 0 ps .. 157,200 ps
+19:42:19  fig08_rgf_illegal_access: saved, zoom was 32,669,994 ps .. 32,670,002 ps, now 1,070,000 ps .. 1,317,200 ps
+19:42:21  fig09_rgf_sticky_start: saved, zoom was 32,669,994 ps .. 32,670,002 ps, now 1,895,000 ps .. 2,069,000 ps
+19:42:21  log copied to sim/logs/tb_rgf_xsim.log
+19:42:21  tb_rgf done
+19:44:46  running tb_chip_top ...
+19:46:45  tb_chip_top finished at 421037615 ns
+19:46:45  fig10_top_read_command: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 0 ps .. 22,500,000 ps
+19:46:48  fig11_top_write_read_back: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 428,000,000 ps .. 466,700,000 ps
+19:46:51  fig12_top_image_start: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 756,000,000 ps .. 804,000,000 ps
+19:46:54  fig13_top_cts: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 2,520,000,000 ps .. 2,757,000,000 ps
+19:46:57  fig14_top_whole_run: saved, zoom was 421,037,614,994 ps .. 421,037,615,002 ps, now 0 ps .. 252,660,000,000 ps
+19:46:57  log copied to sim/logs/tb_chip_top_xsim.log
+19:46:57  tb_chip_top done
